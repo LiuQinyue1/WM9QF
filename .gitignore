@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+.idea/
+data/*.sqlite
+data/*.sqlite-*
+*.log
+test-results/

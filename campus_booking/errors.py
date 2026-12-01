@@ -1,0 +1,9 @@
+"""跨领域与 HTTP 层共享的可预期业务异常。"""
+
+
+class AppError(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
