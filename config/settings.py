@@ -1,0 +1,202 @@
+"""UTC 后端配置；生产环境缺少密钥、PostgreSQL 或 Redis 时拒绝启动。"""
+
+import base64
+import json
+import os
+import secrets
+import tempfile
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+from django.core.exceptions import ImproperlyConfigured
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(os.environ.get("CAMPUS_DATA_DIR", BASE_DIR / "data")).resolve()
+
+
+def flag(name, default=False):
+    value = os.environ.get(name, str(default)).strip().lower()
+    if value not in {"1", "0", "true", "false", "yes", "no"}:
+        raise ImproperlyConfigured(f"{name} must be true or false.")
+    return value in {"1", "true", "yes"}
+
+
+APP_PRODUCTION = flag("APP_PRODUCTION")
+DEBUG = flag("DJANGO_DEBUG", False)
+if APP_PRODUCTION and DEBUG:
+    raise ImproperlyConfigured("Production must not enable DJANGO_DEBUG.")
+
+# 本地密钥不进入代码包；生产密钥必须由环境或外部 secret manager 提供。
+local_keys = {}
+if not APP_PRODUCTION:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    key_file = DATA_DIR / ".local_keys.json"
+    if not key_file.exists():
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=DATA_DIR, delete=False) as stream:
+            temporary_key = Path(stream.name)
+            temporary_key.chmod(0o600)
+            json.dump(
+                {
+                    "secret": secrets.token_urlsafe(64),
+                    "field": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+                    "index": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+                },
+                stream,
+            )
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.link(temporary_key, key_file)
+        except FileExistsError:
+            pass  # 另一进程已完成初始化，保留它的完整密钥文件。
+        finally:
+            temporary_key.unlink()
+    try:
+        local_keys = json.loads(key_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ImproperlyConfigured("Cannot read local encryption keys.") from exc
+
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", local_keys.get("secret", ""))
+FIELD_ENCRYPTION_KEYS = [
+    key.strip()
+    for key in os.environ.get("FIELD_ENCRYPTION_KEYS", local_keys.get("field", "")).split(",")
+    if key.strip()
+]
+INDEX_KEY = os.environ.get("INDEX_KEY", local_keys.get("index", ""))
+if len(SECRET_KEY) < 32 or not FIELD_ENCRYPTION_KEYS or not INDEX_KEY:
+    raise ImproperlyConfigured("Provide DJANGO_SECRET_KEY, FIELD_ENCRYPTION_KEYS and INDEX_KEY.")
+for encoded in [*FIELD_ENCRYPTION_KEYS, INDEX_KEY]:
+    try:
+        raw = base64.b64decode(encoded, altchars=b"-_", validate=True)
+    except ValueError as exc:
+        raise ImproperlyConfigured("Encryption keys must be URL-safe base64.") from exc
+    if len(raw) != 32:
+        raise ImproperlyConfigured("Each encryption/index key must contain 32 random bytes.")
+if INDEX_KEY in FIELD_ENCRYPTION_KEYS:
+    raise ImproperlyConfigured("INDEX_KEY must differ from field encryption keys.")
+
+ALLOWED_HOSTS = [
+    value.strip()
+    for value in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]").split(",")
+    if value.strip()
+]
+if APP_PRODUCTION and "*" in ALLOWED_HOSTS:
+    raise ImproperlyConfigured("Do not allow all hosts in production.")
+
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
+if DATABASE_URL:
+    parsed = urlparse(DATABASE_URL)
+    if parsed.scheme not in {"postgres", "postgresql"} or not parsed.path.strip("/"):
+        raise ImproperlyConfigured("DATABASE_URL must identify a PostgreSQL database.")
+    options = {
+        "connect_timeout": 5,
+        "options": "-c lock_timeout=5000 -c statement_timeout=15000 -c idle_in_transaction_session_timeout=15000",
+    }
+    sslmode = parse_qs(parsed.query).get("sslmode", [None])[0]
+    if sslmode:
+        options["sslmode"] = sslmode
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": unquote(parsed.path.lstrip("/")),
+            "USER": unquote(parsed.username or ""),
+            "PASSWORD": unquote(parsed.password or ""),
+            "HOST": parsed.hostname or "localhost",
+            "PORT": parsed.port or 5432,
+            "CONN_MAX_AGE": 60,
+            "CONN_HEALTH_CHECKS": True,
+            "OPTIONS": options,
+        }
+    }
+else:
+    if APP_PRODUCTION:
+        raise ImproperlyConfigured("Production requires PostgreSQL DATABASE_URL.")
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": Path(os.environ.get("SQLITE_PATH", DATA_DIR / "dev.sqlite3")).resolve(),
+            "OPTIONS": {"timeout": 5, "transaction_mode": "IMMEDIATE"},
+        }
+    }
+
+REDIS_URL = os.environ.get("REDIS_URL", "")
+if APP_PRODUCTION and not REDIS_URL:
+    raise ImproperlyConfigured("Production requires REDIS_URL for shared rate limiting.")
+
+INSTALLED_APPS = [
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "booking.apps.BookingConfig",
+]
+MIDDLEWARE = [
+    "booking.middleware.TrustedProxyMiddleware",
+    "django.middleware.security.SecurityMiddleware",
+    "booking.middleware.ApiMiddleware",
+    "booking.middleware.SafeSessionMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "booking.middleware.SafeCsrfMiddleware",
+]
+ROOT_URLCONF = "config.urls"
+WSGI_APPLICATION = "config.wsgi.application"
+ASGI_APPLICATION = "config.asgi.application"
+AUTH_USER_MODEL = "booking.User"
+AUTHENTICATION_BACKENDS = ["booking.auth.UniversityBackend"]
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+]
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 12}},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+]
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+LANGUAGE_CODE = "en-gb"
+TIME_ZONE = "UTC"
+USE_TZ = True
+APPEND_SLASH = False
+
+SESSION_COOKIE_NAME = "campus_session"
+SESSION_COOKIE_AGE = 8 * 60 * 60
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Strict"
+SESSION_COOKIE_SECURE = flag("DJANGO_SECURE_COOKIES", APP_PRODUCTION)
+CSRF_USE_SESSIONS = True
+CSRF_HEADER_NAME = "HTTP_X_CSRF_TOKEN"
+CSRF_FAILURE_VIEW = "booking.middleware.csrf_failure"
+CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
+SECURE_SSL_REDIRECT = flag("DJANGO_HTTPS_ONLY", APP_PRODUCTION)
+SECURE_HSTS_SECONDS = 31536000 if APP_PRODUCTION else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+if APP_PRODUCTION and (not SESSION_COOKIE_SECURE or not SECURE_SSL_REDIRECT):
+    raise ImproperlyConfigured("Production requires HTTPS-only and Secure session cookies.")
+TRUST_PROXY_HEADERS = flag("TRUST_PROXY_HEADERS")
+TRUSTED_PROXY_IPS = [
+    item.strip() for item in os.environ.get("TRUSTED_PROXY_IPS", "127.0.0.1,::1").split(",") if item.strip()
+]
+# 只在已隔离的反向代理入口启用；代理必须覆盖客户端提交的同名头。
+if TRUST_PROXY_HEADERS:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+RATE_LIMITS_ENABLED = flag("RATE_LIMITS_ENABLED", True)
+if APP_PRODUCTION and not RATE_LIMITS_ENABLED:
+    raise ImproperlyConfigured("Production rate limiting cannot be disabled.")
+API_RATE_LIMIT, API_RATE_WINDOW = 600, 60
+ANON_RATE_LIMIT = 60
+LOGIN_RATE_LIMIT, LOGIN_RATE_WINDOW = 8, 300
+JSON_MAX_BYTES = 64 * 1024
+REQUEST_MAX_BYTES = 3 * 1024 * 1024
+DATA_UPLOAD_MAX_MEMORY_SIZE = REQUEST_MAX_BYTES
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 50
+FILE_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
+MAINTENANCE_MODE = flag("MAINTENANCE_MODE")
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["console"], "level": "INFO"},
+}

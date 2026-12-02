@@ -1,0 +1,17 @@
+.git
+.venv*
+__pycache__
+**/__pycache__
+*.pyc
+.env
+deploy/.env
+data
+*.sqlite*
+*.cbk
+*.backup
+*.key
+*.pem
+*.p12
+work
+.pytest_cache
+.ruff_cache
