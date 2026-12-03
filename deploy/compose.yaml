@@ -1,0 +1,85 @@
+name: campus-booking-v2
+x-app: &app
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  environment: &app-env
+    APP_PRODUCTION: "true"
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set a random secret}
+    FIELD_ENCRYPTION_KEYS: ${FIELD_ENCRYPTION_KEYS:?Set encryption keys}
+    INDEX_KEY: ${INDEX_KEY:?Set a distinct index key}
+    DATABASE_URL: postgresql://campus:${POSTGRES_PASSWORD:?Set URL-safe database password}@db:5432/campus
+    REDIS_URL: redis://:${REDIS_PASSWORD:?Set URL-safe Redis password}@redis:6379/0
+    DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+    TRUST_PROXY_HEADERS: "true"
+    TRUSTED_PROXY_IPS: 172.30.87.10
+  read_only: true
+  tmpfs: ["/tmp:size=512m,mode=1777"]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  networks: [campus]
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: campus
+      POSTGRES_USER: campus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set database password}
+    volumes: ["database:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U campus -d campus"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [campus]
+    restart: unless-stopped
+  redis:
+    image: redis:7.4-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set Redis password}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --maxmemory 128mb --maxmemory-policy noeviction"]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [campus]
+    restart: unless-stopped
+  migrate:
+    <<: *app
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+  web:
+    <<: *app
+    command: ["sh", "-c", "python manage.py startup_check && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --threads 2 --timeout 30 --max-requests 1000 --max-requests-jitter 100 --forwarded-allow-ips 172.30.87.10 --access-logfile - --error-logfile -"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+  scheduler:
+    <<: *app
+    command: ["python", "manage.py", "sweep_bookings", "--watch", "--interval", "5", "--batch", "100"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+  tls:
+    image: caddy:2
+    ports: ["127.0.0.1:8443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      campus:
+        ipv4_address: 172.30.87.10
+    depends_on: [web]
+    restart: unless-stopped
+volumes:
+  database:
+  caddy_data:
+  caddy_config:
+networks:
+  campus:
+    ipam:
+      config: [{subnet: 172.30.87.0/24}]

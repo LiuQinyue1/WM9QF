@@ -1,0 +1,17 @@
+{
+    auto_https disable_redirects
+}
+https://localhost, https://127.0.0.1 {
+    tls internal {
+        protocols tls1.2 tls1.3
+    }
+    request_body {
+        max_size 3MB
+    }
+    reverse_proxy web:8000 {
+        # 覆盖客户端同名头；后端只信任此代理的固定地址。
+        header_up X-Forwarded-Proto https
+        header_up X-Forwarded-For {remote_host}
+        header_up Host {hostport}
+    }
+}

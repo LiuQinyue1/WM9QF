@@ -1,0 +1,6 @@
+Django>=5.2.20,<5.3
+argon2-cffi>=25.1,<26
+cryptography>=46,<51
+psycopg[binary]>=3.3,<4
+redis>=6.4,<7
+gunicorn>=23,<24; sys_platform != 'win32'

@@ -1,0 +1,19 @@
+"""清理过期框架状态；业务预约与审计历史不自动删除。"""
+
+from datetime import timedelta
+
+from django.contrib.sessions.models import Session
+from django.core.management.base import BaseCommand
+
+from booking import clock
+from booking.models import IdempotencyRecord
+
+
+class Command(BaseCommand):
+    help = "Delete expired sessions and idempotency receipts older than seven days."
+
+    def handle(self, *args, **options):
+        moment = clock.now()
+        sessions, _ = Session.objects.filter(expire_date__lte=moment).delete()
+        receipts, _ = IdempotencyRecord.objects.filter(created_at__lt=moment - timedelta(days=7)).delete()
+        self.stdout.write(f"Deleted {sessions} expired sessions and {receipts} expired receipts.")

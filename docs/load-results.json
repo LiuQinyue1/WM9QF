@@ -1,0 +1,82 @@
+{
+  "measured_at_utc": "2026-12-02T18:44:38.318342+00:00",
+  "environment": {
+    "python": "3.12.16",
+    "django": "5.2.20",
+    "postgresql": "16.2",
+    "redis": "6.2.14",
+    "gunicorn": "23.0.0",
+    "workers": 2,
+    "threads_per_worker": 4,
+    "transport": "loopback HTTP; TLS is checked separately",
+    "rate_limiting": "enabled, shared Redis"
+  },
+  "workload": {
+    "users": 8,
+    "seconds": 20.09,
+    "pace_ms_per_user": 100,
+    "mix": "60% resource list, 20% calendar, 20% booking create",
+    "resources": 161,
+    "created_bookings": 317
+  },
+  "overall": {
+    "requests": 1594,
+    "requests_per_second": 79.36,
+    "status_counts": {
+      "200": 1278,
+      "201": 316
+    },
+    "latency_ms": {
+      "p50": 11.8,
+      "p95": 58.36,
+      "max": 249.73
+    }
+  },
+  "by_endpoint": {
+    "resources": {
+      "requests": 960,
+      "requests_per_second": 47.8,
+      "status_counts": {
+        "200": 960
+      },
+      "latency_ms": {
+        "p50": 7.64,
+        "p95": 20.41,
+        "max": 148.94
+      }
+    },
+    "calendar": {
+      "requests": 318,
+      "requests_per_second": 15.83,
+      "status_counts": {
+        "200": 318
+      },
+      "latency_ms": {
+        "p50": 24.11,
+        "p95": 52.27,
+        "max": 92.5
+      }
+    },
+    "create": {
+      "requests": 316,
+      "requests_per_second": 15.73,
+      "status_counts": {
+        "201": 316
+      },
+      "latency_ms": {
+        "p50": 44.64,
+        "p95": 67.77,
+        "max": 249.73
+      }
+    }
+  },
+  "same_slot_contention_statuses": {
+    "409": 7,
+    "201": 1
+  },
+  "resource_list_sql_queries_by_page_size": {
+    "10": 3,
+    "100": 3
+  },
+  "limitations": "Small paced local benchmark, not a capacity limit, soak test, distributed test or production SLA."
+}
