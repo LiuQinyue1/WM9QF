@@ -10,7 +10,6 @@ from pathlib import PurePath
 from django.contrib.auth import authenticate
 from django.contrib.auth import login as sign_in
 from django.contrib.auth import logout as sign_out
-from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import connection
@@ -20,10 +19,22 @@ from django.http import HttpResponse
 from django.middleware.csrf import get_token
 
 from . import clock, idempotency, policy, services
-from .crypto import blind_index
+from .accounts import validate_account
+from .course_access import programme_data, visible_courses, visible_programmes
 from .errors import AppError
 from .middleware import login_limits, success
-from .models import AuditEvent, Booking, Course, Department, Evidence, NoShow, Notification, Resource, User
+from .models import (
+    AuditEvent,
+    Booking,
+    Course,
+    Department,
+    Evidence,
+    NoShow,
+    Notification,
+    Programme,
+    Resource,
+    User,
+)
 from .serializers import (
     booking_data,
     course_data,
@@ -216,7 +227,7 @@ def login(request):
     identifier = text(data["identifier"], "identifier", 254)
     password = data["password"]
     if not isinstance(password, str) or not 1 <= len(password) <= 256:
-        raise AppError(422, "INVALID_LOGIN", "Enter your school identifier and password.")
+        raise AppError(422, "INVALID_LOGIN", "Enter your university username or email and password.")
     login_limits(request, identifier)
     user = authenticate(request, username=identifier, password=password)
     if user is None:
@@ -247,10 +258,11 @@ def logout(request):
 
 def catalog(request):
     method(request, "GET")
-    actor(request)
+    user = actor(request)
     return success(
         {
             "departments": list(Department.objects.order_by("code").values("id", "code", "name")),
+            "programmes": [programme_data(item) for item in visible_programmes(user)],
             "roles": sorted(ROLE_CODES),
             "resource_types": sorted(TYPE_CODES),
             "settings": {
@@ -549,7 +561,7 @@ def evidence(request, identifier=None):
 def users(request, identifier=None):
     actor(request, admin=True)
     if request.method == "GET":
-        collection = User.objects.order_by("id")
+        collection = User.objects.select_related("programme", "department").order_by("id")
         if identifier is not None:
             return success(user_data(required(collection, identifier)))
         params = query(request, {"q", "limit", "offset"})
@@ -565,6 +577,7 @@ def users(request, identifier=None):
         "password",
         "role",
         "department_id",
+        "programme_id",
         "is_active",
         "card_id",
         "version",
@@ -626,36 +639,39 @@ def users(request, identifier=None):
                 if data["department_id"] is None
                 else required(Department.objects.all(), integer(data["department_id"], "department_id"))
             )
+        if "programme_id" in data:
+            user.programme = (
+                None
+                if data["programme_id"] is None
+                else required(Programme.objects.select_related("department"), integer(data["programme_id"], "programme_id"))
+            )
         if "is_active" in data:
             user.is_active = data["is_active"]
-        if "card_id" in data:
-            user.card_digest = blind_index(text(data["card_id"], "card identifier", 200), "card")
         if not identifier and not {"school_id", "user_name", "email_address", "password", "role"} <= set(
             data
         ):
             raise AppError(422, "MISSING_FIELD", "School ID, name, email, role and password are required.")
         if user.role in {"STUDENT", "TEACHER"} and user.department_id is None:
             raise AppError(422, "DEPARTMENT_REQUIRED", "Students and teachers must belong to a department.")
-        if "password" in data:
-            password = data["password"]
-            if not isinstance(password, str) or not 12 <= len(password) <= 256:
-                raise AppError(422, "INVALID_PASSWORD", "Use a password between 12 and 256 characters.")
-            try:
-                validate_password(password, user)
-            except ValidationError:
-                raise AppError(
-                    422,
-                    "INVALID_PASSWORD",
-                    "Choose a longer password that is not common or similar to account details.",
-                ) from None
-            user.set_password(password)
+        if identifier == admin.pk and "password" in data:
+            raise AppError(422, "USE_PASSWORD_CHANGE", "Change your own password from My account using your current password.")
+        if "password" in data and not isinstance(data["password"], str):
+            raise AppError(422, "INVALID_PASSWORD", "Use a password between 8 and 32 characters.")
+        if "card_id" in data and data["card_id"] is None:
+            raise AppError(422, "INVALID_CARD", "Provide a card identifier as text.")
         user.is_staff = user.role == "ADMIN"
         # 通过 API 的角色变更也同步清除过时的超级用户标志。
         if user.role != "ADMIN":
             user.is_superuser = False
         if identifier:
             user.version += 1
-        user.full_clean(exclude=["email_lookup"])
+        validate_account(
+            user,
+            password=data.get("password") if "password" in data else None,
+            card_id=data.get("card_id") if "card_id" in data else None,
+            require_programme=not identifier or bool({"department_id", "programme_id", "role"} & data.keys()),
+            force_password_change="password" in data,
+        )
         user.save()
         audit(admin, "user.update" if identifier else "user.create", user)
         return user_data(user), 200 if identifier else 201
@@ -664,9 +680,9 @@ def users(request, identifier=None):
 
 
 def courses(request, identifier=None):
-    actor(request)
+    user = actor(request)
     if request.method == "GET":
-        collection = Course.objects.order_by("code", "id")
+        collection = visible_courses(user)
         if identifier:
             return success(course_data(required(collection, identifier)))
         return page(request, collection, course_data)
@@ -674,7 +690,7 @@ def courses(request, identifier=None):
     method(request, "POST" if identifier is None else "PATCH", "DELETE" if identifier is not None else "POST")
     data = body(
         request,
-        {"version"} if request.method == "DELETE" else {"course_code", "course_name", "is_active", "version"},
+        {"version"} if request.method == "DELETE" else {"course_code", "course_name", "is_active", "programme_ids", "version"},
     )
 
     def mutate():
@@ -694,12 +710,27 @@ def courses(request, identifier=None):
             if type(data["is_active"]) is not bool:
                 raise AppError(422, "INVALID_INPUT", "is_active must be a boolean.")
             item.is_active = data["is_active"]
+        memberships = None
+        if "programme_ids" in data:
+            values = data["programme_ids"]
+            if not isinstance(values, list) or len(values) > 100:
+                raise AppError(422, "INVALID_PROGRAMMES", "Provide a list of up to 100 programme IDs.")
+            ids = [integer(value, "programme_id") for value in values]
+            if len(set(ids)) != len(ids):
+                raise AppError(422, "INVALID_PROGRAMMES", "Programme IDs must not repeat.")
+            memberships = list(Programme.objects.filter(pk__in=ids, is_active=True))
+            if len(memberships) != len(ids):
+                raise AppError(422, "INVALID_PROGRAMMES", "Choose existing active programmes.")
+        if item.is_active and not (memberships if memberships is not None else identifier and item.programmes.exists()):
+            raise AppError(422, "PROGRAMME_REQUIRED", "Link an active course to at least one programme.")
         if not item.code or not item.name:
             raise AppError(422, "MISSING_FIELD", "Course code and name are required.")
         if identifier:
             item.version += 1
         item.full_clean()
         item.save()
+        if memberships is not None:
+            item.programmes.set(memberships)
         audit(admin, "course.update" if identifier else "course.create", item)
         return course_data(item), 200 if identifier else 201
 

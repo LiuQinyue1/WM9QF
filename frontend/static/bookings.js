@@ -86,7 +86,7 @@ export async function openBooking(app, resource, options = {}) {
   const offer = options.offer;
   if (!booking && !resource.can_book) throw new Error(resource.denial_reason || 'This resource cannot be booked.');
   const preset = {...defaultPeriod(), ...options, ...(booking || {}), ...(offer || {})};
-  const fixedTime = Boolean(offer || booking?.is_special || booking?.is_takeover);
+  const fixedTime = Boolean(offer || booking?.is_special || booking?.is_takeover || booking?.time_editable === false);
   const dateInput = input('date', utcDay(preset.start_at), 'date', {required: true, min: utcDay(nowSeconds()), max: utcDay(nowSeconds() + 90 * 86400)});
   const startInput = input('start', utcClock(preset.start_at), 'time', {required: true, min: '09:00', max: '20:45', step: 900});
   const endInput = input('end', utcClock(preset.end_at), 'time', {required: true, min: '09:15', max: '21:00', step: 900});
@@ -99,7 +99,7 @@ export async function openBooking(app, resource, options = {}) {
     el('div', {class: 'form-grid'}, field('Date · UTC', dateInput), field('Start time · UTC', startInput), field('End time · UTC', endInput)),
     el('p', {class: 'muted'}, 'Open 09:00–21:00 UTC. Choose 15-minute intervals, up to 2 hours per booking.'),
     field('Booking reason', reasonInput));
-  if (booking?.is_special) content.append(el('p', {class: 'notice'}, 'This approved special request can only have its reason updated. To change its time or resource, cancel it and submit a new request.'));
+  if (booking && fixedTime) content.append(el('p', {class: 'notice'}, 'Only the booking reason can be updated. This booking’s time and resource are fixed. Bookings cannot be cancelled on their usage date (UTC).'));
   if (offer) content.append(el('p', {class: 'notice'}, 'You are taking over a released interval. The time is fixed, and you will need to check in with your own ID card. Availability is checked again when submitted.'));
 
   let courseInput;
@@ -179,12 +179,12 @@ export async function openBooking(app, resource, options = {}) {
       if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start || end - start > 7200 || end - start < 900) throw new Error('Choose a booking between 15 minutes and 2 hours.');
       if (start % 900 || end % 900) throw new Error('Start and end times must use 15-minute intervals.');
       if (utcClock(start) < '09:00' || utcClock(end) > '21:00' || utcDay(start) !== utcDay(end)) throw new Error('Bookings must stay within 09:00–21:00 UTC on one day.');
-      if (start <= nowSeconds()) throw new Error('This slot has already started. Choose a future time or refresh the calendar.');
+      if (!(booking && fixedTime) && start <= nowSeconds()) throw new Error('This slot has already started. Choose a future time or refresh the calendar.');
       const payload = {booking_reason: reason};
       if (booking) {
         payload.version = booking.version;
-        // 特批即使提交“未改变”的时间字段也会触发重新审批，因此只发送原因。
-        if (!booking.is_special) Object.assign(payload, {resource_id: resource.resource_id, start_at: start, end_at: end});
+        // 当天预约、特批和接手预约只发送原因，不能借编辑绕过取消限制。
+        if (!fixedTime) Object.assign(payload, {resource_id: resource.resource_id, start_at: start, end_at: end});
       } else {
         Object.assign(payload, {resource_id: resource.resource_id, start_at: start, end_at: end, is_special: specialInput.checked});
         if (courseInput.value) payload.course_id = Number(courseInput.value);
@@ -234,6 +234,7 @@ async function showBookingDetails(app, bookingId) {
     detail('Booking reason', item.booking_reason), detail('Request type', item.is_takeover ? 'Takeover' : item.is_special ? 'Special approval' : 'Standard'),
     detail('Checked in', item.checkin_at ? formatDateTime(item.checkin_at) : 'Not checked in'),
     detail('Checked out', item.checkout_at ? formatDateTime(item.checkout_at) : 'Not checked out'));
+  if (item.checkout_available_at) data.append(detail('Earliest check-out', formatDateTime(item.checkout_available_at)));
   if (item.cancel_reason) data.append(detail('Cancellation reason', label(item.cancel_reason)));
   if (item.decision_reason) data.append(detail('Administrator decision', item.decision_reason));
   if (item.evidence_text) data.append(detail('Supporting explanation', item.evidence_text));
@@ -246,13 +247,13 @@ async function bookingAction(app, item, action) {
   const isCurrent = currentView(app);
   if (!isCurrent()) return;
   const cardInput = input('card_id', '', 'text', {required: true, maxLength: 200, autocomplete: 'off'});
-  const isToday = utcDay(item.start_at) === utcDay(nowSeconds());
+  if (action === 'cancel' && utcDay(item.start_at) <= utcDay(nowSeconds())) throw new Error('Bookings can only be cancelled before their usage date (UTC). Same-day cancellation is not available.');
   const title = action === 'cancel' ? 'Cancel booking' : action === 'check-in' ? 'Check in' : 'Check out';
   const content = el('div', {class: 'stack'}, el('strong', {}, item.resource_name),
     el('p', {class: 'muted'}, `${formatDate(item.start_at)} · ${formatTime(item.start_at)}–${formatTime(item.end_at)} UTC`));
-  if (action === 'cancel') content.append(el('p', {}, isToday && item.booking_status !== 'PENDING' ? 'Same-day cancellation requires administrator approval. This slot remains reserved while your request is reviewed.' : 'This will cancel your reservation and release the slot.'));
+  if (action === 'cancel') content.append(el('p', {}, 'This will cancel your reservation and release the slot. Cancellation is only available before the booking’s usage date (UTC).'));
   if (action === 'check-in') content.append(el('p', {}, 'Enter the ID card identifier linked to your account. Check-in is allowed from 15 minutes before the start until 15 minutes after, or the end time if earlier.'), field('ID card identifier', cardInput));
-  if (action === 'check-out') content.append(el('p', {}, 'Confirm that you have finished using this resource. Your booking will move to history.'));
+  if (action === 'check-out') content.append(el('p', {}, 'Confirm that you have finished using this resource. Check-out opens up to 30 minutes before the end, but never before the booking starts. Your booking will move to history.'));
   const saved = await app.dialog({title, content, submitLabel: action === 'cancel' ? 'Confirm cancellation' : title, onSubmit: async () => {
     if (!isCurrent()) throw new Error('This form is no longer current. Reopen it from your current page.');
     const body = {version: item.version};
@@ -260,8 +261,8 @@ async function bookingAction(app, item, action) {
       if (!cardInput.value.trim()) throw new Error('Enter your ID card identifier.');
       body.card_id = cardInput.value.trim();
     }
-    const result = await app.api.write(`/api/bookings/${item.booking_id}/${action}`, {body});
-    if (isCurrent()) app.toast(result.booking_status === 'CANCEL_PENDING' ? 'Cancellation sent for approval.' : action === 'cancel' ? 'Booking cancelled.' : action === 'check-in' ? 'You are checked in.' : 'You are checked out.');
+    await app.api.write(`/api/bookings/${item.booking_id}/${action}`, {body});
+    if (isCurrent()) app.toast(action === 'cancel' ? 'Booking cancelled.' : action === 'check-in' ? 'You are checked in.' : 'You are checked out.');
   }});
   if (saved && isCurrent()) await app.refresh();
 }
@@ -270,7 +271,7 @@ function bookingCard(app, item, scope) {
   const actions = el('div', {class: 'toolbar'});
   actions.append(button('Details', safeAction(app, () => showBookingDetails(app, item.booking_id)), 'btn'));
   for (const action of item.actions || []) {
-    if (action === 'edit') actions.append(button('Edit', safeAction(app, async () => {
+    if (action === 'edit') actions.append(button(item.time_editable === false ? 'Edit reason' : 'Edit', safeAction(app, async () => {
       const isCurrent = currentView(app);
       if (!isCurrent()) return;
       const current = await app.api.get(`/api/bookings/${item.booking_id}`);
@@ -279,7 +280,11 @@ function bookingCard(app, item, scope) {
       if (!isCurrent()) return;
       await openBooking(app, resource, {booking: current});
     }), 'btn'));
-    else actions.append(button(action === 'check-in' ? 'Check in' : action === 'check-out' ? 'Check out' : 'Cancel', safeAction(app, () => bookingAction(app, item, action)), action === 'cancel' ? 'btn btn-danger' : 'btn btn-primary'));
+    else {
+      const actionButton = button(action === 'check-in' ? 'Check in' : action === 'check-out' ? 'Check out' : 'Cancel', safeAction(app, () => bookingAction(app, item, action)), action === 'cancel' ? 'btn btn-danger' : 'btn btn-primary');
+      if (action === 'cancel') actionButton.setAttribute('title', 'Cancel before the booking’s usage date (UTC). Same-day cancellation is not available.');
+      actions.append(actionButton);
+    }
   }
   return el('article', {class: 'booking-card panel'},
     el('div', {class: 'toolbar'}, el('span', {class: 'eyebrow'}, `${label(item.type_code)} · #${item.booking_id}`), badge(item.booking_status)),
@@ -289,6 +294,8 @@ function bookingCard(app, item, scope) {
     scope === 'all' ? el('p', {class: 'muted'}, `Account #${item.user_id}`) : null,
     item.is_special ? el('span', {class: 'badge'}, 'Special approval') : null,
     item.is_takeover ? el('span', {class: 'badge'}, 'Takeover') : null,
+    item.checkin_at && !item.checkout_at && item.checkout_available_at > nowSeconds() ? el('p', {class: 'notice'}, `Check-out opens at ${formatDateTime(item.checkout_available_at)}. Refresh this page when you are ready to check out.`) : null,
+    ['PENDING', 'CONFIRMED'].includes(item.booking_status) && utcDay(item.start_at) === utcDay(nowSeconds()) ? el('p', {class: 'muted'}, 'Same-day cancellation is not available (UTC).') : null,
     actions);
 }
 
@@ -344,19 +351,79 @@ export async function renderNotifications(app) {
 }
 
 export async function renderAccount(app) {
+  const isCurrent = currentView(app);
   const root = el('section', {class: 'stack'}, el('p', {class: 'muted'}, 'Loading your account…'));
   app.content.replaceChildren(root);
   const session = await app.api.get('/api/auth/me');
-  if (!root.isConnected) return;
+  if (!root.isConnected || !isCurrent()) return;
   const user = session.user;
   app.user = user;
   if (session.csrf_token) app.api.csrf = session.csrf_token;
-  const department = app.catalog.departments.find(item => item.id === user.department_id);
+  const department = app.catalog.departments?.find(item => item.id === user.department_id);
   root.replaceChildren(el('div', {class: 'page-heading'}, el('div', {}, el('span', {class: 'eyebrow'}, 'YOUR CAMPUS IDENTITY'), el('h1', {}, 'My account'))), el('div', {class: 'panel'}, el('h2', {}, user.user_name), el('dl', {class: 'detail-grid'},
-    detail('School identifier', user.school_id), detail('Email', user.email_address), detail('Role', label(user.role)),
-    detail('Department', department?.name || 'Not assigned'), detail('Account status', user.is_active ? 'Active' : 'Inactive'),
+    detail('University username', user.school_id), detail('Email', user.email_address), detail('Role', label(user.role)),
+    detail('Department', user.department_name || department?.name || 'Not assigned'), detail('Programme', user.programme_name || 'Not assigned'), detail('Account status', user.is_active ? 'Active' : 'Inactive'),
     detail('Booking access', user.suspended_until && user.suspended_until > nowSeconds() ? `Suspended until ${formatDateTime(user.suspended_until)}` : 'No current suspension')),
-  el('p', {class: 'muted'}, 'Contact an administrator to update your account details or ID card.')));
+  el('p', {class: 'muted'}, 'You can change your password below. Contact an administrator to update your university username, programme or ID card.')));
+
+  if (user.must_change_password) root.append(el('div', {class: 'notice warning', role: 'status'}, 'Set a new password before accessing bookings or other campus services. Your temporary password grants access only to this password change.'));
+  const passwordField = (name, text, autocomplete) => {
+    // HTML 长度约束按 UTF-16 计数；密码改用 Unicode 码点校验，与服务器一致。
+    const control = input(name, '', 'password', {required: true, autocomplete, spellcheck: 'false', autocapitalize: 'none'});
+    if (autocomplete === 'new-password') control.setAttribute('aria-describedby', 'change-password-rules');
+    const toggle = button('Show', () => {
+      const visible = control.type === 'password';
+      control.type = visible ? 'text' : 'password';
+      toggle.textContent = visible ? 'Hide' : 'Show';
+      toggle.setAttribute('aria-label', `${visible ? 'Hide' : 'Show'} ${text.toLowerCase()}`);
+      toggle.setAttribute('aria-pressed', String(visible));
+    }, 'password-toggle');
+    toggle.setAttribute('aria-label', `Show ${text.toLowerCase()}`);
+    toggle.setAttribute('aria-pressed', 'false');
+    const group = field(text, el('div', {class: 'password-wrap'}, control, toggle));
+    toggle.setAttribute('aria-controls', control.id);
+    return {control, group};
+  };
+  const current = passwordField('current_password', 'Current password', 'current-password');
+  const next = passwordField('new_password', 'New password', 'new-password');
+  const confirm = passwordField('confirm_password', 'Confirm new password', 'new-password');
+  const feedback = el('p', {class: 'form-error', role: 'alert', tabindex: '-1'});
+  const submit = el('button', {type: 'submit', class: 'btn btn-primary'}, 'Change password');
+  const passwordForm = el('form', {class: 'stack', 'aria-label': 'Change password'},
+    el('h2', {}, 'Change password'),
+    el('p', {id: 'change-password-rules', class: 'muted'}, 'Use 8–32 characters. Choose a unique password or passphrase. Common passwords and passwords similar to your account details are not accepted. There is no required mix of character types.'),
+    el('div', {class: 'form-grid'}, current.group, next.group, confirm.group),
+    el('p', {class: 'muted'}, 'After changing your password, all sessions will end and you will sign in again with your new password.'), feedback, submit);
+  let submitting = false;
+  passwordForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submitting || !isCurrent()) return;
+    feedback.textContent = '';
+    const length = Array.from(next.control.value).length;
+    if (length < 8 || length > 32) { feedback.textContent = 'Your new password must contain 8–32 characters.'; next.control.focus(); return; }
+    if (next.control.value !== confirm.control.value) { feedback.textContent = 'The new passwords do not match.'; confirm.control.focus(); return; }
+    if (next.control.value === current.control.value) { feedback.textContent = 'Choose a password different from your current password.'; next.control.focus(); return; }
+    submitting = true;
+    const controls = [...passwordForm.querySelectorAll('input, button')];
+    controls.forEach(control => { control.disabled = true; });
+    submit.textContent = 'Changing password…';
+    try {
+      await app.api.write('/api/auth/change-password', {body: {
+        current_password: current.control.value, new_password: next.control.value, confirm_password: confirm.control.value,
+      }});
+      current.control.value = next.control.value = confirm.control.value = '';
+      // 服务端已结束会话；只清理本地身份，不再发送可能竞争的退出请求。
+      if (app.user?.user_id === user.user_id) app.passwordChanged();
+    } catch (error) {
+      if (root.isConnected && isCurrent()) { feedback.textContent = error.message; feedback.focus(); }
+    } finally {
+      submitting = false;
+      controls.forEach(control => { control.disabled = false; });
+      submit.textContent = 'Change password';
+    }
+  });
+  root.append(el('section', {class: 'panel'}, passwordForm));
+  if (user.must_change_password) return;
   root.append(el('div', {class: 'notice'}, el('strong', {}, 'Attendance matters'), el('p', {}, 'Check in within your booking window and check out when finished. Two valid no-shows within a rolling 30-day period can suspend normal booking access. An administrator can review an incorrectly recorded absence.')));
   // 管理员的缺席接口返回全体用户，因此个人页面显式标记范围。
   root.append(el('h2', {}, user.role === 'ADMIN' ? 'All attendance records' : 'My attendance records'));

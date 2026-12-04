@@ -5,6 +5,7 @@ import io
 import secrets
 import sqlite3
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 from cryptography import x509
@@ -14,7 +15,7 @@ from django.db import connection
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from booking.models import Department, Resource, User
-from scripts.operational.backups import publish_backup
+from scripts.operational.backups import publish_backup, publish_without_overwrite
 from tests.helpers import NOW, Fixtures
 
 
@@ -24,11 +25,12 @@ def key():
 
 class BackupFileTests(SimpleTestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory(prefix="test_backup_")
+        # Exercise URI escaping as well as Windows handle cleanup on every backup path.
+        directory = tempfile.TemporaryDirectory(prefix="test_backup_# ")
         self.addCleanup(directory.cleanup)
         self.folder = Path(directory.name)
         self.source = self.folder / "source.sqlite3"
-        with sqlite3.connect(self.source) as database:
+        with closing(sqlite3.connect(self.source)) as database, database:
             database.executescript(
                 "CREATE TABLE booking_user(id INTEGER PRIMARY KEY, note TEXT);"
                 "CREATE TABLE booking_booking(id INTEGER PRIMARY KEY);"
@@ -52,7 +54,7 @@ class BackupFileTests(SimpleTestCase):
         publish_backup(self.backup)
         self.assertNotIn(b"private-snapshot-text", self.backup.read_bytes())
         self.command("restore_db", str(self.backup), target=str(self.target))
-        with sqlite3.connect(self.target) as database:
+        with closing(sqlite3.connect(self.target)) as database:
             self.assertEqual(
                 database.execute("SELECT note FROM booking_user").fetchone()[0], "private-snapshot-text"
             )
@@ -94,6 +96,16 @@ class BackupFileTests(SimpleTestCase):
             publish_backup(self.backup)
         self.assertEqual(self.backup.read_bytes(), b"existing-backup")
 
+    def test_publication_does_not_replace_a_target_that_already_exists(self):
+        prepared = self.folder / "prepared-file"
+        prepared.write_bytes(b"prepared-content")
+        self.backup.write_bytes(b"existing-content")
+        # Exercise the publication primitive itself, bypassing the earlier exists() check.
+        with self.assertRaises(FileExistsError):
+            publish_without_overwrite(prepared, self.backup)
+        self.assertEqual(self.backup.read_bytes(), b"existing-content")
+        self.assertEqual(prepared.read_bytes(), b"prepared-content")
+
     def test_existing_restore_target_requires_explicit_maintenance(self):
         publish_backup(self.backup)
         self.target.write_bytes(b"existing-target")
@@ -103,7 +115,7 @@ class BackupFileTests(SimpleTestCase):
         self.assertEqual(self.target.read_bytes(), b"existing-target")
         with override_settings(MAINTENANCE_MODE=True):
             self.command("restore_db", str(self.backup), target=str(self.target), replace=True)
-        with sqlite3.connect(self.target) as database:
+        with closing(sqlite3.connect(self.target)) as database:
             self.assertEqual(database.execute("SELECT count(*) FROM booking_user").fetchone()[0], 1)
 
     def test_live_sqlite_sidecar_prevents_replacement(self):

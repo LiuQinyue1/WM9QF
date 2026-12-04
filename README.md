@@ -2,7 +2,7 @@
 
 资源预约、权限、审批、签到签退、缺席停权和管理统计的 JSON API，现已接入同源英文前端。界面和接口错误为英文，代码注释与说明为中文。业务规则已经按用户 > 组员 A > 组员 B 定稿，详见 [规则及冲突表](docs/RULES.md)。
 
-本次前端以本机 `CampusBooking_Django_V2_Backend\CampusBookingV2` 后端为基础，在独立可写副本中完成。原目录因当前写入限制未被修改，也未迁移或覆盖原数据库。请先在新目录运行；需要合并时，按 [前端运行与合并说明](docs/FRONTEND.md) 复制明确列出的文件。
+当前 `CampusBookingV2_Frontend` 已包含完整前后端，可直接交给组员运行，不需要另外合并前端。已有数据的项目升级时，按 [本次更新步骤](docs/UPDATE_2026-12.md) 执行迁移和课程目录加载；不要重新初始化数据库。
 
 ## 本机运行（Windows PowerShell / PyCharm）
 
@@ -13,6 +13,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe manage.py migrate
 .\.venv\Scripts\python.exe manage.py seed_demo
+.\.venv\Scripts\python.exe manage.py load_course_catalogue --assign-demo-users
 .\.venv\Scripts\python.exe manage.py startup_check
 .\.venv\Scripts\python.exe manage.py create_local_cert
 .\.venv\Scripts\python.exe manage.py runhttps
@@ -44,7 +45,13 @@ py -3.12 -m venv .venv
 
 普通用户可以搜索与筛选资源、查看 UTC 周日历、提交预约或特批、上传证据、接手释放时段、查看当前与历史预约、签到签退及阅读站内通知。管理员还有审批、资源／账号／课程维护、全部用户预约查询、缺席撤销、统计与审计页面。
 
-界面采用浏览器原生 JavaScript ES modules 和 CSS，通过 `/api/` 使用真实后端数据；不依赖模拟 API。资源资格、停权、预约冲突和可执行操作由后端最终判断。普通预约窗口为今天及之后 6 个 **UTC 日期**，不是任意向后 168 小时。页面结构、操作流程、合并清单和验证范围见 [FRONTEND.md](docs/FRONTEND.md)。
+学校编号是字符串，支持 `u5839963`，也可使用邮箱登录。账号由管理员在 `People` 创建，批量学生账号使用 CSV 导入，见 [课程来源及导入说明](docs/COURSE_SOURCES.md)。学生只能查看、关联自己专业的课程；每个院系预置一个示例专业，WMG 使用 Applied Artificial Intelligence MSc。
+
+学生在 `My account → Change password` 自助改密：新密码 8–32 字符，拒绝常见、纯数字、与个人信息过于相似或与当前相同的密码，不强制大小写及特殊字符组合。管理员创建、重置或批量导入后的临时密码须在首次登录后更换；改密后重新登录。
+
+当天未来时段仍可预约，例如 14:12 最早选 14:15；日历只在当天表头标记 `Today`，不再将整列染成预约紫色。签到保持开始前后各 15 分钟；签退最早为开始时间与结束前 30 分钟两者中的较晚者。取消须在使用日前完成（UTC 日期，不是提前 24 小时）；当天开始前只允许修改预约理由。
+
+界面采用浏览器原生 JavaScript ES modules 和 CSS，通过 `/api/` 使用真实后端数据；不依赖模拟 API。资源资格、停权、预约冲突和可执行操作由后端最终判断。普通预约窗口为今天及之后 6 个 **UTC 日期**，不是任意向后 168 小时。页面结构、操作流程、升级步骤和验证范围见 [FRONTEND.md](docs/FRONTEND.md)。
 
 ## 接口接入
 

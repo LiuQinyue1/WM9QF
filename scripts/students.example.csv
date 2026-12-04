@@ -1,0 +1,3 @@
+school_id,user_name,email_address,department_code,programme_code,card_id
+u1000001,Example AI Student,u1000001@example.test,WMG,WMG-AAI-MSC,CARD-u1000001
+u1000002,Example Computing Student,u1000002@example.test,CS,CS-BSC,CARD-u1000002

@@ -144,6 +144,14 @@ def login_limits(request, identifier):
     limit("login:account:" + identifier.strip().casefold(), maximum, window)
 
 
+def password_change_limits(request, user_id):
+    """已登录的旧密码验证也限速，不能借改密接口绕过登录限流。"""
+    window = getattr(settings, "LOGIN_RATE_WINDOW", 300)
+    maximum = getattr(settings, "LOGIN_RATE_LIMIT", 8)
+    limit("password-change:ip:" + client_ip(request), maximum * 4, window)
+    limit("password-change:user:" + str(user_id), maximum, window)
+
+
 def validate_origin(request):
     if request.META.get("HTTP_SEC_FETCH_SITE") == "cross-site":
         raise AppError(403, "ORIGIN_FORBIDDEN", "Cross-site requests are not allowed.")
@@ -221,6 +229,15 @@ class ApiMiddleware(MiddlewareMixin):
                 maximum = getattr(settings, "ANON_RATE_LIMIT", 60)
                 key = "api:ip:" + client_ip(request)
             limit(key, maximum, getattr(settings, "API_RATE_WINDOW", 60))
+            if user.is_authenticated and getattr(user, "must_change_password", False):
+                allowed = {
+                    "/api/auth/csrf", "/api/auth/me", "/api/auth/logout", "/api/auth/change-password",
+                    "/api/health", "/api/public-config",
+                }
+                if request.path not in allowed:
+                    raise AppError(
+                        403, "PASSWORD_CHANGE_REQUIRED", "Change your temporary password before using the system."
+                    )
         except Exception as error:
             return error_response(error)
 
@@ -246,7 +263,7 @@ class ApiMiddleware(MiddlewareMixin):
         if response.status_code == 429:
             response["Retry-After"] = str(
                 getattr(settings, "LOGIN_RATE_WINDOW", 300)
-                if request.path == "/api/auth/login"
+                if request.path in {"/api/auth/login", "/api/auth/change-password"}
                 else getattr(settings, "API_RATE_WINDOW", 60)
             )
         return response

@@ -9,6 +9,7 @@ import sqlite3
 import struct
 import subprocess
 import tempfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -61,8 +62,9 @@ def snapshot_database(destination):
         if not source.is_file():
             raise CommandError("The source database does not exist.")
         with (
-            sqlite3.connect(f"file:{source.as_posix()}?mode=ro", uri=True) as original,
-            sqlite3.connect(destination) as snapshot,
+            closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as original,
+            closing(sqlite3.connect(destination)) as snapshot,
+            snapshot,
         ):
             original.backup(snapshot, pages=256, sleep=0.01)
             if snapshot.execute("PRAGMA quick_check").fetchone()[0] != "ok":
@@ -168,7 +170,7 @@ def decrypt_file(source, destination):
 def validate_snapshot(path, vendor):
     if vendor == "sqlite":
         try:
-            with sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True) as database:
+            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as database:
                 if (
                     database.execute("PRAGMA quick_check").fetchone()[0] != "ok"
                     or database.execute("PRAGMA foreign_key_check").fetchone()
@@ -192,6 +194,18 @@ def validate_snapshot(path, vendor):
             raise CommandError("PostgreSQL backup structure is not valid.")
 
 
+def publish_without_overwrite(source, destination):
+    """Publish a prepared file atomically, without replacing a concurrent destination.
+
+    Windows rename refuses an existing destination; POSIX rename would replace it,
+    so POSIX uses an exclusive hard link. Both paths require the same filesystem.
+    """
+    if os.name == "nt":
+        os.rename(source, destination)
+    else:
+        os.link(source, destination)
+
+
 def publish_backup(output):
     output = Path(output).expanduser().resolve()
     if output.exists():
@@ -202,9 +216,8 @@ def publish_backup(output):
         vendor = snapshot_database(snapshot)
         encrypted = Path(folder) / "encrypted"
         encrypt_file(snapshot, encrypted, vendor)
-        # hard-link create is atomic and refuses an existing path instead of overwriting it.
         try:
-            os.link(encrypted, output)
+            publish_without_overwrite(encrypted, output)
         except FileExistsError as exc:
             raise CommandError("Backup destination appeared during backup; it was not replaced.") from exc
     return output

@@ -25,6 +25,23 @@ class Department(models.Model):
         return self.name
 
 
+class Programme(models.Model):
+    """专业与院系分开；课程可被多个专业共享。"""
+
+    code = models.CharField(max_length=40, unique=True)
+    name = models.CharField(max_length=160)
+    department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name="programmes")
+    is_active = models.BooleanField(default=True)
+    academic_year = models.CharField(max_length=9, default="2026/27")
+    source_url = models.URLField(max_length=500, blank=True, default="")
+
+    class Meta:
+        ordering = ["department__code", "code"]
+
+    def __str__(self):
+        return self.name
+
+
 class UserManager(DjangoUserManager):
     def _create_user(self, username, email, password, **extra_fields):
         username = User.normalized_username(username)
@@ -44,6 +61,8 @@ class User(AbstractUser):
 
     role = models.CharField(max_length=12, choices=Role.choices, default=Role.STUDENT)
     department = models.ForeignKey(Department, on_delete=models.PROTECT, null=True, blank=True)
+    programme = models.ForeignKey(Programme, on_delete=models.PROTECT, null=True, blank=True)
+    must_change_password = models.BooleanField(default=False)
     display_name = EncryptedTextField(blank=True, default="")
     email = EncryptedTextField(blank=True, default="")
     email_lookup = models.CharField(max_length=64, unique=True, null=True, editable=False)
@@ -127,6 +146,9 @@ class Course(models.Model):
     name = models.CharField(max_length=160)
     is_active = models.BooleanField(default=True)
     version = models.PositiveIntegerField(default=1)
+    programmes = models.ManyToManyField(Programme, related_name="courses", blank=True)
+    academic_year = models.CharField(max_length=9, default="2026/27")
+    source_url = models.URLField(max_length=500, blank=True, default="")
 
     class Meta:
         ordering = ["code"]

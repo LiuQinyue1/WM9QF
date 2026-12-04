@@ -11,7 +11,13 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connections
 
-from scripts.operational.backups import decrypt_file, pg_arguments, pg_program, validate_snapshot
+from scripts.operational.backups import (
+    decrypt_file,
+    pg_arguments,
+    pg_program,
+    publish_without_overwrite,
+    validate_snapshot,
+)
 
 
 class Command(BaseCommand):
@@ -94,7 +100,7 @@ class Command(BaseCommand):
                 os.replace(prepared, target)
             else:
                 try:
-                    os.link(prepared, target)
+                    publish_without_overwrite(prepared, target)
                 except FileExistsError as exc:
                     raise CommandError("Restore target already exists; it was not replaced.") from exc
 

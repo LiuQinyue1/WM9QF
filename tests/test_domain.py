@@ -212,10 +212,16 @@ class DomainTests(Fixtures, TestCase):
         self.assertEqual(cancelled.status, "CANCELLED")
         self.assertFalse(cancelled.quota_charged)
 
-    def test_same_day_cancel_waits_and_defers_no_show(self):
+    def test_same_day_cancel_is_rejected_without_creating_a_pending_request(self):
         booking = self.create()
-        pending = self.action(booking, "cancel")
-        self.assertEqual(pending.status, "CANCEL_PENDING")
+        self.error(409, self.action, booking, "cancel")
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, "CONFIRMED")
+        services.sweep_due(now=NOW.replace(hour=10, minute=16))
+        self.assertEqual(NoShow.objects.filter(booking=booking).count(), 1)
+
+    def test_legacy_cancel_request_still_defers_no_show_and_can_be_approved(self):
+        pending = self.raw(status="CANCEL_PENDING")
         services.sweep_due(now=NOW.replace(hour=10, minute=16))
         self.assertFalse(NoShow.objects.exists())
         pending.refresh_from_db()
@@ -224,9 +230,8 @@ class DomainTests(Fixtures, TestCase):
         self.assertEqual(approved.status, "CANCELLED")
         self.assertFalse(approved.quota_charged)
 
-    def test_cancel_rejection_uses_recorded_valid_checkin(self):
-        booking = self.create()
-        self.action(booking, "cancel")
+    def test_legacy_cancel_rejection_uses_recorded_valid_checkin(self):
+        booking = self.raw(status="CANCEL_PENDING")
         self.action(booking, "check-in", now=NOW.replace(hour=9, minute=45), card_id="CARD-student")
         booking.refresh_from_db()
         self.assertEqual(booking.status, "CANCEL_PENDING")
@@ -234,9 +239,8 @@ class DomainTests(Fixtures, TestCase):
         self.assertEqual(restored.status, "CHECKED_IN")
         self.assertFalse(NoShow.objects.exists())
 
-    def test_cancel_rejection_without_attendance_records_one_absence(self):
-        booking = self.create()
-        self.action(booking, "cancel")
+    def test_legacy_cancel_rejection_without_attendance_records_one_absence(self):
+        booking = self.raw(status="CANCEL_PENDING")
         result = self.decide(booking, "REJECT", now=NOW.replace(hour=10, minute=20))
         self.assertEqual(result.status, "CANCELLED")
         self.assertEqual(NoShow.objects.filter(booking=booking).count(), 1)
@@ -485,8 +489,8 @@ class DomainTests(Fixtures, TestCase):
         self.assertEqual(booking.reason, "Corrected purpose")
 
     def test_failed_conflicting_edit_rolls_back_all_fields(self):
-        first = self.create()
-        second = self.create(self.second, self.payload(start=NOW.replace(hour=11)))
+        first = self.create(data=self.payload(start=NOW.replace(hour=10) + timedelta(days=1)))
+        second = self.create(self.second, self.payload(start=NOW.replace(hour=11) + timedelta(days=1)))
         before = (first.start_at, first.end_at, first.reason, first.version)
         self.error(
             409,

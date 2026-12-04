@@ -137,23 +137,34 @@ function userForm(app, item, onComplete) {
   if (editing) school.disabled = true;
   const role = select('role', (app.catalog.roles || []).map(option), user.role);
   const department = select('department_id', departmentOptions(app), user.department_id ?? '');
-  const updateDepartment = () => { department.required = ['STUDENT', 'TEACHER'].includes(role.value); };
-  role.addEventListener('change', updateDepartment);
-  updateDepartment();
+  const programme = select('programme_id', [], '');
+  const updateProgramme = (selection = programme.value) => {
+    const choices = (app.catalog.programmes || []).filter(item => String(item.department_id) === department.value && (item.is_active || item.programme_id === user.programme_id));
+    programme.replaceChildren(el('option', {value: ''}, 'No programme assigned'), ...choices.map(item => el('option', {value: String(item.programme_id)}, `${item.programme_code} · ${item.programme_name}${item.is_active ? '' : ' (inactive)'}`)));
+    programme.value = choices.some(item => String(item.programme_id) === String(selection)) ? String(selection) : '';
+    department.required = ['STUDENT', 'TEACHER'].includes(role.value);
+    // 旧数据未分配专业时可先修改其他字段；新建学生或改变院系必须明确专业。
+    const unchangedLegacyStudent = editing && user.role === 'STUDENT' && !user.programme_id && department.value === String(user.department_id ?? '');
+    programme.required = role.value === 'STUDENT' && !unchangedLegacyStudent;
+  };
+  role.addEventListener('change', () => updateProgramme());
+  department.addEventListener('change', () => updateProgramme());
+  updateProgramme(user.programme_id);
   const active = checkField('is_active', 'Account active', user.is_active);
   const ownAccount = user.user_id === app.user.user_id;
   if (ownAccount) active.querySelector('input').disabled = true;
   const content = el('div', {}, el('div', { class: 'form-grid' },
-    field('School ID', school),
+    field('University username', school),
     field('Full name', input('user_name', user.user_name || '', 'text', { required: true, maxLength: 150, autoComplete: 'off' })),
     field('Email address', input('email_address', user.email_address || '', 'email', { required: true, maxLength: 254, autoComplete: 'off' })),
-    field('Role', role), field('Department', department),
+    field('Role', role), field('Department', department), field('Programme', programme),
     field(editing ? 'New password (optional)' : 'Password', input('password', '', 'password', {
-      required: !editing, minLength: 12, maxLength: 256, autoComplete: 'new-password',
+      required: !editing, autoComplete: 'new-password',
     })),
     field(editing ? 'Replace card ID (optional)' : 'Card ID (optional)', input('card_id', '', 'text', { maxLength: 200, autoComplete: 'off' })),
     active),
-    notice(editing ? 'Leave password and card ID blank to keep the current values. School IDs cannot be changed.' : 'Passwords must contain at least 12 characters. Students and teachers require a department.'));
+    notice(editing ? 'Leave password and card ID blank to keep the current values. University usernames cannot be changed. Assign a programme to let a student access its courses.' : 'University usernames can contain letters and digits, such as u5839963. Students require a department and programme; teachers require a department.'),
+    notice('Passwords use 8–32 characters. Common passwords and passwords similar to account details are not accepted. New and reset passwords must be changed at the next sign-in.'));
   app.dialog({
     title: editing ? 'Edit account' : 'Create account', content,
     submitLabel: editing ? 'Save changes' : 'Create account',
@@ -164,8 +175,12 @@ function userForm(app, item, onComplete) {
         is_active: ownAccount ? true : checked(form, 'is_active'),
       };
       if (['STUDENT', 'TEACHER'].includes(payload.role) && !payload.department_id) throw new Error('Choose a department for this role.');
+      const programmeId = programme.value ? Number(programme.value) : null;
+      if (programme.required && !programmeId) throw new Error('Choose a programme for this student.');
+      if (!editing || programmeId !== (user.programme_id ?? null)) payload.programme_id = programmeId;
       // 密码不能 trim；空白可能是用户选择的密码字符。
       const password = String(new FormData(form).get('password') || '');
+      if ((password || !editing) && (Array.from(password).length < 8 || Array.from(password).length > 32)) throw new Error('Passwords must contain 8–32 characters.');
       if (password) payload.password = password;
       if (!editing) { payload.school_id = requiredText(form, 'school_id'); payload.password = password; }
       if (valueOf(form, 'card_id')) payload.card_id = valueOf(form, 'card_id');
@@ -221,15 +236,25 @@ function resourceForm(app, item, onComplete) {
 function courseForm(app, item, onComplete) {
   const editing = Boolean(item);
   const course = item || { is_active: true };
+  const assigned = new Set(course.programme_ids || []);
+  const programmes = (app.catalog.programmes || []).filter(programme => programme.is_active || assigned.has(programme.programme_id));
+  const memberships = el('fieldset', {class: 'stack'}, el('legend', {}, 'Programmes'),
+    notice('Students can only see courses linked to their programme. A shared course may belong to more than one programme.'),
+    ...programmes.map(programme => {
+      const control = input('programme_ids', programme.programme_id, 'checkbox');
+      control.checked = assigned.has(programme.programme_id);
+      return field(`${programme.programme_code} · ${programme.programme_name}${programme.is_active ? '' : ' (inactive)'}`, control);
+    }));
   app.dialog({
     title: editing ? 'Edit course' : 'Create course',
-    content: el('div', { class: 'form-grid' },
+    content: el('div', {class: 'stack'}, el('div', { class: 'form-grid' },
       field('Course code', input('course_code', course.course_code || '', 'text', { required: true, maxLength: 30 })),
       field('Course name', input('course_name', course.course_name || '', 'text', { required: true, maxLength: 160 })),
-      checkField('is_active', 'Course active', course.is_active)),
+      checkField('is_active', 'Course active', course.is_active)), memberships,
+      notice('A course with no linked programme is not visible in student course lists.')),
     submitLabel: editing ? 'Save changes' : 'Create course',
     onSubmit: async form => {
-      const payload = { course_code: requiredText(form, 'course_code'), course_name: requiredText(form, 'course_name'), is_active: checked(form, 'is_active') };
+      const payload = { course_code: requiredText(form, 'course_code'), course_name: requiredText(form, 'course_name'), is_active: checked(form, 'is_active'), programme_ids: new FormData(form).getAll('programme_ids').map(Number) };
       if (editing) payload.version = course.version;
       await app.api.write(editing ? `/api/courses/${course.course_id}` : '/api/courses', { method: editing ? 'PATCH' : 'POST', body: payload });
       app.toast(editing ? 'Course updated.' : 'Course created.');
@@ -244,16 +269,17 @@ async function renderUsers(app, root) {
   let list;
   const filter = el('form', { class: 'toolbar', 'aria-label': 'Filter accounts' }, search, el('button', { type: 'submit', class: 'btn' }, 'Search'),
     button('Clear', () => { search.value = ''; term = ''; list.refresh(); }, 'btn'));
-  root.append(header('Accounts', 'Manage campus identities, access and departments.', actionGroup(
+  root.append(header('Accounts', 'Manage campus identities, access, departments and programmes.', actionGroup(
     button('Refresh', () => list.refresh(), 'btn'), button('Create account', () => userForm(app, null, list.refresh), 'btn btn-primary'))));
   const panel = el('section', { class: 'panel' }, filter);
   root.append(panel);
   list = paginated(app, panel, '/api/users', () => term ? { q: term } : {}, items => items.length ? table(
-    ['Account', 'Role', 'Department', 'Status', 'Actions'],
+    ['Account', 'Role', 'Department', 'Programme', 'Status', 'Actions'],
     items.map(user => [
       el('div', {}, el('strong', {}, user.user_name), el('div', { class: 'muted' }, user.school_id), el('div', { class: 'muted' }, user.email_address)),
-      label(user.role), departmentName(app, user.department_id),
+      label(user.role), departmentName(app, user.department_id), user.programme_name || 'Not assigned',
       el('div', {}, badge(user.is_active ? 'ACTIVE' : 'INACTIVE'),
+        user.must_change_password ? notice('Password change required') : null,
         user.suspended_until && user.suspended_until > Date.now() / 1000 ? notice(`Booking suspended until ${formatDateTime(user.suspended_until)}`) : null),
       actionGroup(button('Edit', () => userForm(app, user, list.refresh), 'btn btn-small'),
         user.user_id !== app.user.user_id ? button('Delete', () => deleteRecord(app, 'users', user, list.refresh), 'btn btn-small btn-danger') : null),
@@ -295,13 +321,13 @@ async function renderResources(app, root) {
 async function renderCourses(app, root) {
   const isAdmin = app.user.role === 'ADMIN';
   let list;
-  root.append(header('Course catalogue', 'Courses provide context for bookings; they do not reserve resources.', actionGroup(
+  root.append(header('Course catalogue', isAdmin ? 'Link courses to programmes to control student access. Courses provide context for bookings.' : 'Courses for your programme. Linking a course to a booking is optional.', actionGroup(
     button('Refresh', () => list.refresh(), 'btn'), isAdmin ? button('Create course', () => courseForm(app, null, list.refresh), 'btn btn-primary') : null)));
   const panel = el('section', { class: 'panel' });
   root.append(panel);
   list = paginated(app, panel, '/api/courses', () => ({}), items => items.length ? table(
-    ['Code', 'Course', 'Status', ...(isAdmin ? ['Actions'] : [])],
-    items.map(course => [el('strong', {}, course.course_code), course.course_name, badge(course.is_active ? 'ACTIVE' : 'INACTIVE'),
+    ['Code', 'Course', ...(isAdmin ? ['Programmes'] : []), 'Status', ...(isAdmin ? ['Actions'] : [])],
+    items.map(course => [el('strong', {}, course.course_code), course.course_name, ...(isAdmin ? [(course.programme_names || []).join('; ') || 'No programme assigned'] : []), badge(course.is_active ? 'ACTIVE' : 'INACTIVE'),
       ...(isAdmin ? [actionGroup(button('Edit', () => courseForm(app, course, list.refresh), 'btn btn-small'),
         button('Delete', () => deleteRecord(app, 'courses', course, list.refresh), 'btn btn-small btn-danger'))] : []),
     ]), 'Course catalogue') : empty('No courses yet'));

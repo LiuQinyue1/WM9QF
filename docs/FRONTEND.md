@@ -1,4 +1,4 @@
-# Campus Booking V2 前端运行与合并说明
+# Campus Booking V2 前端运行说明
 
 本次实现直接对接现有 Django V2 后端，界面为英文，注释和说明为中文。首页、静态资源和 API 由同一个 Django 服务提供，启动后访问 `https://localhost:8443/`。
 
@@ -14,7 +14,7 @@ C:\Users\Thunderobot\Documents\Codex\2026-12-03\new-chat-13\CampusBookingV2_Fron
 C:\Users\Thunderobot\Music\Desktop\新建文件夹 (3)\WM9QF\assignment\group assignment\CampusBooking_Django_V2_Backend\CampusBookingV2
 ```
 
-当前环境对原目录的写入受限，因此只读取其代码并在独立副本中实现；原项目文件、数据库、密钥、Git 配置和虚拟环境没有被覆盖。工作副本运行时生成的演示数据与原项目数据相互独立。
+前端初版基于上述后端副本实现，本次功能直接修改 `CampusBookingV2_Frontend` 内已有代码。该目录已经包含完整前后端；组员拿到完整代码后直接配置运行，无需另行合并前端。已有数据库升级见 [UPDATE_2026-12.md](UPDATE_2026-12.md)。
 
 ## 1. 运行方式
 
@@ -22,7 +22,7 @@ C:\Users\Thunderobot\Music\Desktop\新建文件夹 (3)\WM9QF\assignment\group as
 
 ### 已经能运行 V2 后端
 
-合并前端文件后，在项目根目录使用现有解释器执行原命令：
+更新完整代码后，先按更新说明执行迁移和课程加载，再在项目根目录使用现有解释器启动：
 
 ```powershell
 .\.venv\Scripts\python.exe manage.py runhttps
@@ -51,9 +51,10 @@ py -3.12 -m venv .venv
 
 ```powershell
 .\.venv\Scripts\python.exe manage.py seed_demo
+.\.venv\Scripts\python.exe manage.py load_course_catalogue --assign-demo-users
 ```
 
-已有数据时跳过 `seed_demo`，不要为了运行前端删除数据库。该命令会拒绝重复初始化。
+已有数据时跳过 `seed_demo`，不要为了运行前端删除数据库。该命令会拒绝重复初始化；已有库仍须执行 `migrate` 和 `load_course_catalogue --assign-demo-users`。课程加载仅给明确匹配的演示学生分配示例专业，不会猜测真实学生所属专业。
 
 随后执行：
 
@@ -88,35 +89,39 @@ py -3.12 -m venv .venv
 
 | 英文页面／功能 | 用途 |
 | --- | --- |
-| Sign in | 学校编号或邮箱登录；使用真实会话和 CSRF |
+| Sign in | 学校编号或邮箱登录，支持 `u5839963`；首次使用管理员设置的密码须先改密 |
 | Explore spaces | 按资源类型、院系、名称／编号筛选；查看资源信息及 UTC 周日历 |
 | Book a resource | 填写日期、起止时间、原因及可选课程；提交普通预约或特批 |
 | Take over this slot | 使用后端给出的释放时段接手预约；固定原报价的时段与接手编号 |
 | My bookings | 查看有效预约，按后端允许的操作编辑、取消、签到、签退 |
 | Booking history | 查看已完成、已取消、已拒绝记录及原因 |
 | Notifications | 阅读本人站内通知并标记已读 |
-| My account | 查看角色、院系、停权状态及缺席记录 |
-| Approval requests | 管理员查看证据并批准／拒绝特批或当日取消申请 |
+| My account | 查看角色、院系、专业、停权及缺席记录；本人修改密码 |
+| Approval requests | 管理员处理特批及升级前遗留的取消申请；不再创建当天取消申请 |
 | Manage resources | 管理员创建、编辑、停用／退役或删除资源 |
-| People | 管理员维护账号、角色、院系、卡号和密码 |
-| Course catalogue | 查看课程；管理员创建、编辑、停用或删除课程 |
+| People | 管理员维护账号、角色、院系、专业、卡号和临时密码 |
+| Course catalogue | 学生只看本人专业课程；管理员维护课程及所属专业 |
 | Reports | 管理员查看选定 UTC 日期范围内的预约、出勤、资源需求和时段统计 |
 | Attendance | 管理员查看缺席记录，并填写理由撤销误记 |
 | Activity log | 管理员分页查看审计事件 |
 
-日历颜色区分可用、已预约、正在使用、待审批／不可用等状态。某个资源的 `can_book` 仅表示角色及资源状态允许，不保证所选时段仍空闲；提交时由后端重新验证冲突、额度、停权与资格。
+日历颜色区分可用、已预约、正在使用、待审批与过去时段，并提供文字图例。当天只在日期表头显示 `Today`／日期标记，整列不再使用预约紫色；当天尚未过去的空闲时段仍可选择。某个资源的 `can_book` 仅表示角色及资源状态允许，不保证所选时段仍空闲；提交时由后端重新验证冲突、额度、停权与资格。
 
 预约操作使用后端 `actions` 决定按钮是否出现。签到只允许预约责任人执行，需要输入与账号关联的模拟卡号；窗口由服务器接收请求的时间判定。管理员可管理他人预约，但不能代替他人完成签到签退。
+
+在 `My account → Change password` 填写当前密码、新密码和确认密码。新密码 8–32 字符，允许密码短语，不强制字符种类组合；拒绝常见、纯数字、纯空白、与个人信息过于相似或当前相同的密码。管理员创建／重置及 CSV 导入后首次登录必须完成此步骤，改密成功后重新登录。普通账号没有公开注册入口；批量创建见 [COURSE_SOURCES.md](COURSE_SOURCES.md)。
 
 ## 4. 时间与业务规则
 
 - 全部页面显示、日历计算和请求提交固定为 **UTC+0**，不跟随 Windows 时区、浏览器时区或英国夏令时变化。
 - 普通预约允许今天及之后 6 个 UTC 日期，共 7 个使用日期；这不是从当前时刻起连续 168 小时。
 - 开放时段为每天 09:00–21:00 UTC，起止按 15 分钟间隔，单次 15 分钟至 2 小时，且在同一天内。
+- 当天剩余时段可以预约，例如当前 14:12，最早选择 14:15；已过时段不可选择。
 - 超出普通日期窗口、停权期间或教师辅导时长例外需选择特批，并提供文字、HTTP/HTTPS 链接或附件中的至少一种证据。特批不能绕过角色、院系、资源状态、硬性时段、次数和冲突限制。
 - 附件支持 PDF、PNG、JPEG，大小为 1 byte–2 MiB；后端仍校验内容签名。证据使用文本显示或下载，不内联执行。
-- 当日取消通常进入 `CANCEL_PENDING`，需管理员处理；其占位和出勤规则以原后端为准。
-- 课程用于说明预约背景，不产生课表占用。容量是资源说明，一次预约预订整间或整项资源。
+- 取消只能在 UTC 使用日期之前执行，前一天 23:59:59 可取消，当天 00:00 起不可取消；不是提前 24 小时。当天尚未开始的预约只可修改理由，时间、资源、课程锁定，管理员同样受限。
+- 签到保持开始前后各 15 分钟；签退须已签到，最早 `max(开始时间, 结束时间−30分钟)`，允许结束后补签退。
+- 学生只看、只关联本人专业的有效课程，未分配专业时可不关联课程。课程用于说明预约背景，不产生课表占用。容量是资源说明，一次预约预订整间或整项资源。
 
 完整角色矩阵、额度、签到边界、缺席停权和特批规则见 [RULES.md](RULES.md)。前端提示不替代服务器判定。
 
@@ -136,7 +141,7 @@ py -3.12 -m venv .venv
 | `tests/test_frontend.py` | 首页、静态文件、访问边界与真实 API 会话流程测试 |
 | `tests/frontend_core.test.mjs` | API 客户端重试、CSRF、版本处理和 UTC 格式化测试 |
 
-`ApiClient` 只请求同源 `/api/` 地址，使用会话 cookie。登录前获取 CSRF，登录成功后更新轮换的 token；写操作携带 `X-CSRF-Token`。API 采用的请求与字段定义保持不变，见 [API.md](API.md)。
+`ApiClient` 只请求同源 `/api/` 地址，使用会话 cookie。登录前获取 CSRF，登录成功后更新轮换的 token；写操作携带 `X-CSRF-Token`。本次增加改密接口、专业字段及预约操作限制元数据，见 [API.md](API.md)。
 
 业务写入携带 `Idempotency-Key`。同一页面中，网络故障或暂时服务失败后的原样重试保留原幂等键、请求载荷与版本号；双击中的同一请求共享在途操作。若仍无法确认结果，页面显示错误而不是宣告成功。待确认操作保存在当前页面内存中，刷新页面会丢失该客户端记录；此时应先查询预约或管理列表确认结果，再决定是否重新提交。
 
@@ -144,38 +149,19 @@ py -3.12 -m venv .venv
 
 资源名称、原因、证据和审计内容通过文本节点插入页面，不将用户内容当作 HTML。普通用户的页面隐藏管理入口，但真正的访问控制仍由每个后端接口执行。
 
-## 6. 合并到现有 V2 后端
+## 6. 完整代码交付与已有库升级
 
-先停止目标项目服务并备份目标目录。确认目标是本次使用的 `CampusBookingV2`，具有 `booking/api.py`、`booking/serializers.py` 和本文所述 V2 API。旧 `project code` 使用不同应用结构与接口时，不能直接套用这些文件。
+交付整个前后端代码目录；组员重新创建自己的 `.venv`，无需前端构建和 Git 操作。已有部署保留原数据库、密钥及证书，不用新空库替代，也不执行 `seed_demo`。
 
-按相对路径合并以下内容：
+本次包含专业关联和账号安全字段的数据库迁移。停止 Web 和结算进程，在包含 `manage.py` 的目录执行 `migrate`、`load_course_catalogue --assign-demo-users`、`startup_check`，然后重启两个进程；完整可复制命令见 [UPDATE_2026-12.md](UPDATE_2026-12.md)。真实学生的专业由管理员在 `People` 配置。
 
-| 相对路径 | 合并方式 |
-| --- | --- |
-| `frontend/` | 新增整个目录及其文件；如果已有同名目录，先比较并备份 |
-| `config/urls.py` | 用本次版本更新；如果目标已自行增加路由，手工保留后再合并 |
-| `booking/middleware.py` | 合入可信首页的 CSP 分支；不同版本应比较差异，避免覆盖其他改动 |
-| `tests/test_frontend.py` | 新增前端托管及会话测试 |
-| `tests/frontend_core.test.mjs`、`tests/frontend_semantics.test.mjs` | 新增可选的 JavaScript 开发与结构测试 |
-| `README.md`、`docs/API.md`、`docs/FRONTEND.md` | 更新运行和接口说明 |
-
-**不要复制或覆盖 `.git/`、`.venv/`、`data/`、数据库、密钥或证书；不要把整个工作副本覆盖到旧项目。** 这些前端改动不需要新的数据库迁移，也不需要替换原有数据。若目标后端代码已经被其他组员修改，先比较 `config/urls.py` 和 `booking/middleware.py`，将新增路由及 CSP 分支合入当前版本。
-
-完成后在目标目录执行：
-
-```powershell
-.\.venv\Scripts\python.exe manage.py check
-.\.venv\Scripts\python.exe manage.py test tests.test_frontend
-.\.venv\Scripts\python.exe manage.py runhttps
-```
-
-访问首页并用目标数据库已有账号登录。如果浏览器仍显示旧页面，重新加载页面；不要重新初始化已有数据库。
+访问首页并用原账号登录；浏览器仍显示旧页面时使用 Ctrl+F5 刷新。旧版仅复制前端文件、无需迁移的步骤不适用于本次更新。
 
 ## 7. 验证范围与现有边界
 
 新增自动化检查覆盖首页与静态文件托管、HTML 与 API 的 CSP 区别、静态路径白名单、真实会话下的登录／预约／签到／签退／历史／退出，以及 API 客户端重试与版本行为。它们验证的是指定边界，不能代替真实浏览器的全部点击和视觉验收。
 
-本次新增 7 项 Django 测试、17 项 JavaScript 测试通过。浏览器因本地端口连接超时未完成验收；官方 W3C 校验、屏幕阅读器与真实 HTTPS 信任链也未完成。完整套件还存在原有的 Windows 备份测试问题。详见 [FRONTEND_VALIDATION.md](FRONTEND_VALIDATION.md)；原后端的 VALIDATION.md 不自动等同于新前端验收。
+本次增加专业权限、账号改密、预约日期边界、签退窗口及日历状态测试；历史前端记录见 [FRONTEND_VALIDATION.md](FRONTEND_VALIDATION.md)，其中旧测试数量不代表当前总数。自动测试不等于官方 W3C 校验、屏幕阅读器或完整浏览器视觉验收；实际执行结果应以当前版本的测试输出为准。
 
 仍沿用后端已有能力边界：学校账号由管理员维护，未接入 Warwick SSO；签到卡号是读卡器输入模拟，未连接实体硬件；通知保存在站内，不发送真实邮件。当前本机 SQLite 适合课程演示，生产部署要求与 PostgreSQL／Redis 配置见 [OPERATIONS.md](OPERATIONS.md)。报表中的资源指标是预约次数，不能解释成空间实际占用百分比。
 

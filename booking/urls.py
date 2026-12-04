@@ -2,7 +2,7 @@
 
 from django.urls import path
 
-from . import api
+from . import api, auth_api
 
 urlpatterns = [
     path("api/health", api.health),
@@ -11,6 +11,7 @@ urlpatterns = [
     path("api/auth/login", api.login),
     path("api/auth/me", api.me),
     path("api/auth/logout", api.logout),
+    path("api/auth/change-password", auth_api.change_password),
     path("api/catalog", api.catalog),
     path("api/resources", api.resources),
     path("api/resources/<int:identifier>", api.resources),

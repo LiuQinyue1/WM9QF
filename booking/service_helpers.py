@@ -9,7 +9,7 @@ from django.db.models import DurationField, ExpressionWrapper, F, Sum
 
 from . import clock, policy
 from .errors import AppError
-from .models import AuditEvent, Booking, Course, Evidence, Resource, User
+from .models import AuditEvent, Booking, Evidence, Resource, User
 
 
 def database_errors(function):
@@ -173,12 +173,16 @@ def validate_evidence(actor, data):
     return {"evidence_text": evidence_text, "evidence_url": evidence_url, "evidence": evidence}
 
 
-def course_for(data):
+def course_for(data, owner):
     if data.get("course_id") is None:
         return None
-    course = Course.objects.filter(pk=integer(data["course_id"], "course_id"), is_active=True).first()
+    from .course_access import visible_courses
+
+    course = visible_courses(owner).filter(
+        pk=integer(data["course_id"], "course_id"), is_active=True
+    ).first()
     if course is None:
-        raise AppError(422, "INVALID_COURSE", "The selected course is unavailable.")
+        raise AppError(422, "INVALID_COURSE", "Choose an active course available to your programme.")
     return course
 
 

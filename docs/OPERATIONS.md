@@ -11,6 +11,8 @@ python -m venv .venv
 .venv/Scripts/python.exe -m pip install -r requirements.txt
 .venv/Scripts/python.exe manage.py migrate
 .venv/Scripts/python.exe manage.py seed_demo
+.venv/Scripts/python.exe manage.py load_course_catalogue --assign-demo-users
+.venv/Scripts/python.exe manage.py startup_check
 .venv/Scripts/python.exe manage.py create_local_cert
 .venv/Scripts/python.exe manage.py runhttps
 ```
@@ -72,7 +74,20 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml cp tls:/data/caddy/
 
 ## 初始化与维护
 
-`seed_demo` 仅限空开发数据库，生成 40 项资源和 16 个虚构账号。它不会在正常启动时自动写数据。已有数据或生产模式会拒绝演示初始化。
+`seed_demo` 仅限空开发数据库，生成 40 项资源和 16 个虚构账号。它不会在正常启动时自动写数据。已有数据或生产模式会拒绝演示初始化。已有部署本次升级只执行 `migrate` 和 `load_course_catalogue --assign-demo-users`，不要重新执行 `seed_demo`；停止／重启步骤见 [UPDATE_2026-12.md](UPDATE_2026-12.md)。
+
+课程目录包含七个院系各一个示例专业、每专业三门示例课程。`--assign-demo-users` 只为学校编号、院系和演示邮箱匹配的七个演示学生、且尚无专业时赋值；真实学生需要在 `People` 中设置专业。没有专业的学生仍可登录和预约，但没有可关联课程。官网来源见 [COURSE_SOURCES.md](COURSE_SOURCES.md)。
+
+管理员批量创建学生：复制 `scripts/students.example.csv` 为自己的 CSV，填写实际学生信息，再在项目根目录执行：
+
+```powershell
+.\.venv\Scripts\python.exe manage.py import_students scripts/students.csv --dry-run
+.\.venv\Scripts\python.exe manage.py import_students scripts/students.csv --credentials-output data/student-credentials-20261204.csv
+```
+
+表头为 `school_id,user_name,email_address,department_code,programme_code`，`card_id` 可选。先通过预检再执行第二条；导入不会覆盖已有用户，任一行有误则不写入整批。一次最多 10,000 人／10 MiB。输出目录须已存在，凭据文件必须使用未存在的新名称；临时密码仅写入当前操作系统用户可访问的文件，不打印到终端。逐人私下交付对应凭据，首次登录强制改密，不公开共享整份凭据文件。
+
+学生自助改密位于 `My account → Change password`。新密码要求 8–32 字符，拒绝常见、纯数字、纯空白、与个人信息过于相似及与当前相同的密码，不要求固定字符组合；成功后重新登录。管理员在 `People` 重设密码也会要求本人下次登录改密。
 
 ```powershell
 python manage.py startup_check

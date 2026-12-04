@@ -17,6 +17,10 @@ def user_data(user):
         "email_address": user.email,
         "role": user.role,
         "department_id": user.department_id,
+        "programme_id": user.programme_id,
+        "programme_code": user.programme.code if user.programme_id else None,
+        "programme_name": user.programme.name if user.programme_id else None,
+        "must_change_password": user.must_change_password,
         "is_admin": user.role == "ADMIN",
         "is_active": user.is_active,
         "suspended_until": epoch(user.suspended_until),
@@ -49,10 +53,13 @@ def resource_data(resource, actor):
 
 
 def course_data(course):
+    programmes = list(course.programmes.all())
     return {
         "course_id": course.pk,
         "course_code": course.code,
         "course_name": course.name,
+        "programme_ids": [programme.pk for programme in programmes],
+        "programme_names": [programme.name for programme in programmes],
         "is_active": course.is_active,
         "version": course.version,
     }
@@ -66,12 +73,14 @@ def booking_data(booking, actor):
         raise AppError(403, "FORBIDDEN", "You cannot view another user's booking details.")
     now = clock.now()
     actions = []
-    if booking.status == "PENDING":
+    before_usage_date = policy.before_booking_date(booking, now)
+    editable = booking.status == "CONFIRMED" and booking.start_at > now and not booking.is_takeover
+    time_editable = editable and before_usage_date and not booking.is_special
+    checkout_available_at = policy.checkout_available_at(booking)
+    if booking.status in {"PENDING", "CONFIRMED"} and before_usage_date:
         actions.append("cancel")
-    if booking.status == "CONFIRMED":
-        actions.append("cancel")
-        if booking.start_at > now and not booking.is_takeover:
-            actions.append("edit")
+    if editable:
+        actions.append("edit")
     if booking.status in {"CONFIRMED", "CANCEL_PENDING"} and booking.checkin_at is None:
         if booking.owner_id == actor.pk and booking.start_at - timedelta(
             minutes=15
@@ -82,6 +91,7 @@ def booking_data(booking, actor):
         and booking.checkin_at
         and booking.checkout_at is None
         and booking.status in {"CHECKED_IN", "CANCEL_PENDING"}
+        and now >= checkout_available_at
     ):
         actions.append("check-out")
     return {
@@ -100,6 +110,9 @@ def booking_data(booking, actor):
         "takeover_of": booking.takeover_of_id,
         "checkin_at": epoch(booking.checkin_at),
         "checkout_at": epoch(booking.checkout_at),
+        "checkout_available_at": epoch(checkout_available_at),
+        "time_editable": time_editable,
+        "reason_only_edit": editable and not before_usage_date,
         "quota_charged": booking.quota_charged,
         "cancel_reason": booking.cancel_reason,
         "evidence_text": booking.evidence_text,

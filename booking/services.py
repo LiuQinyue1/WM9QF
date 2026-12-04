@@ -358,7 +358,7 @@ def create_booking(actor, data, *, now=None):
         booking = Booking.objects.create(
             owner=owner,
             resource=resource,
-            course=course_for(data),
+            course=course_for(data, owner),
             start_at=start,
             end_at=end,
             reason=reason,
@@ -393,6 +393,12 @@ def update_booking(actor, booking_id, data, *, now=None):
                 "BOOKING_NOT_EDITABLE",
                 "Only a future confirmed ordinary reservation can be rescheduled.",
             )
+        if not policy.before_booking_date(booking, now) and set(data) - {"version", "booking_reason"}:
+            raise AppError(
+                409,
+                "SAME_DAY_CHANGE_FORBIDDEN",
+                "On the booking's UTC usage date, only its reason can be changed before it starts.",
+            )
         if booking.is_special and set(data) - {"version", "booking_reason", "course_id"}:
             raise AppError(
                 409,
@@ -407,7 +413,7 @@ def update_booking(actor, booking_id, data, *, now=None):
         if "booking_reason" in data:
             changes["reason"] = text(data["booking_reason"], "booking_reason", required=True)
         if "course_id" in data:
-            changes["course"] = course_for(data)
+            changes["course"] = course_for(data, owner)
         save_booking(booking, changes, now)
         audit(actor, "BOOKING_UPDATED", booking, now, version=booking.version)
         return booking
@@ -425,10 +431,13 @@ def booking_action(actor, booking_id, action, data, *, now=None):
         if action == "cancel":
             if booking.status not in {"PENDING", "CONFIRMED"}:
                 raise AppError(409, "CANNOT_CANCEL", "This booking cannot be cancelled in its current state.")
-            if booking.status == "PENDING" or booking.start_at.date() > now.date():
-                changes = {"status": "CANCELLED", "cancel_reason": "USER_CANCELLED", "quota_charged": False}
-            else:
-                changes = {"status": "CANCEL_PENDING"}
+            if not policy.before_booking_date(booking, now):
+                raise AppError(
+                    409,
+                    "CANCELLATION_DEADLINE_PASSED",
+                    "Cancel before the booking's UTC usage date. Same-day cancellation is not available.",
+                )
+            changes = {"status": "CANCELLED", "cancel_reason": "USER_CANCELLED", "quota_charged": False}
             save_booking(booking, changes, now)
         elif action == "check-in":
             if actor.pk != owner.pk:
@@ -484,6 +493,12 @@ def booking_action(actor, booking_id, action, data, *, now=None):
                 or booking.status not in {"CHECKED_IN", "CANCEL_PENDING"}
             ):
                 raise AppError(409, "CANNOT_CHECK_OUT", "Check in before checking out.")
+            if now < policy.checkout_available_at(booking):
+                raise AppError(
+                    409,
+                    "CHECKOUT_WINDOW_CLOSED",
+                    "Check out from thirty minutes before the end, but not before the booking starts.",
+                )
             save_booking(booking, {"checkout_at": now, "status": "COMPLETED"}, now)
         else:
             raise AppError(404, "UNKNOWN_ACTION", "This booking action does not exist.")

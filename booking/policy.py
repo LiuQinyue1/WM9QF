@@ -86,3 +86,13 @@ def suspension_end(now):
 
 def checkin_deadline(booking):
     return min(booking.start_at + timedelta(minutes=15), booking.end_at)
+
+
+def before_booking_date(booking, now):
+    """Cancellation and rescheduling close at midnight UTC on the usage date."""
+    return utc_datetime(now).date() < utc_datetime(booking.start_at).date()
+
+
+def checkout_available_at(booking):
+    """Allow checkout up to thirty minutes early, but never before the start."""
+    return max(booking.start_at, booking.end_at - timedelta(minutes=30))

@@ -5,7 +5,8 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from booking.crypto import blind_index
-from booking.models import Course, Department, Resource, User
+from booking.demo_catalogue import DEPARTMENT_NAMES, load_catalogue
+from booking.models import Department, Resource, User
 
 
 class Command(BaseCommand):
@@ -18,18 +19,9 @@ class Command(BaseCommand):
         with transaction.atomic():
             if User.objects.exists() or Resource.objects.exists() or Department.objects.exists():
                 raise CommandError("Demo seeding requires an empty business database.")
-            names = {
-                "CS": "Computer Science",
-                "ENG": "Engineering",
-                "MATH": "Mathematics",
-                "CHEM": "Chemistry",
-                "PHYS": "Physics",
-                "WMG": "Warwick Manufacturing Group",
-                "BUSINESS": "Business Studies",
-            }
-            departments = {
-                code: Department.objects.create(code=code, name=name) for code, name in names.items()
-            }
+            names = DEPARTMENT_NAMES
+            programmes, _ = load_catalogue()
+            departments = {item.code: item for item in Department.objects.all()}
             for code, department in departments.items():
                 for role in ("STUDENT", "TEACHER"):
                     username = f"{role.lower()}-{code.lower()}"
@@ -40,6 +32,7 @@ class Command(BaseCommand):
                         display_name=f"Demo {department.name} {role.title()}",
                         role=role,
                         department=department,
+                        programme=programmes[code] if role == "STUDENT" else None,
                         card_digest=blind_index(f"CARD-{username}", "card"),
                     )
             User.objects.create_superuser(
@@ -87,13 +80,9 @@ class Command(BaseCommand):
                     for number in (1, 2)
                 )
             Resource.objects.bulk_create(resources)
-            Course.objects.bulk_create(
-                [
-                    Course(code="WM9QF", name="Programming for Artificial Intelligence"),
-                    Course(code="WM9QE", name="Applied Statistics for AI"),
-                ]
-            )
-        self.stdout.write(self.style.SUCCESS("Created 40 resources and 16 synthetic accounts."))
+        self.stdout.write(self.style.SUCCESS(
+            "Created 40 resources, 16 synthetic accounts, 7 programmes and 21 sample courses."
+        ))
         self.stdout.write("Demo password: DemoCampus!2026")
         self.stdout.write(
             "Usernames: admin, other, student-cs / teacher-cs (also eng, math, chem, phys, wmg, business)."

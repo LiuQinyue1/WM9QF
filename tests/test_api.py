@@ -9,7 +9,7 @@ from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 
 from booking import middleware
-from booking.models import Booking, Course, Evidence, IdempotencyRecord, NoShow, Notification, Resource, User
+from booking.models import Booking, Course, Evidence, IdempotencyRecord, NoShow, Notification, Programme, Resource, User
 from tests.helpers import NOW, PASSWORD, APIClient, Fixtures
 
 
@@ -50,7 +50,9 @@ class APITests(Fixtures, TestCase):
         cookie = response.cookies["campus_session"]
         self.assertTrue(cookie["httponly"])
         self.assertEqual(cookie["samesite"], "Strict")
-        self.assertNotIn("password", response.content.decode().lower())
+        self.assertNotIn("password", response.json()["data"]["user"])
+        self.assertNotIn(PASSWORD, response.content.decode())
+        self.assertNotIn("argon2$", response.content.decode())
 
     def test_each_role_correct_and_wrong_password(self):
         for user in (self.student, self.teacher, self.admin, self.other):
@@ -414,6 +416,7 @@ class APITests(Fixtures, TestCase):
 
     def test_admin_user_create_edit_deactivate_without_secret_disclosure(self):
         self.login(self.admin)
+        programme = Programme.objects.create(code="CHEM-BSC", name="Chemistry BSc", department=self.chem)
         data = self.check(
             self.client_api.request(
                 "POST",
@@ -425,6 +428,7 @@ class APITests(Fixtures, TestCase):
                     "password": PASSWORD,
                     "role": "STUDENT",
                     "department_id": self.chem.id,
+                    "programme_id": programme.pk,
                     "card_id": "NEW-CARD",
                 },
             ),
@@ -434,7 +438,8 @@ class APITests(Fixtures, TestCase):
         path = f"/api/users/{data['user_id']}"
         response = self.client_api.request("GET", path)
         self.check(response, 200)
-        for secret in (PASSWORD, "NEW-CARD", "argon2", "password", "card_digest", "email_lookup"):
+        self.assertNotIn("password", response.json()["data"])
+        for secret in (PASSWORD, "NEW-CARD", "argon2", "password_hash", "card_digest", "email_lookup"):
             self.assertNotIn(secret, response.content.decode())
         user = User.objects.get(pk=data["user_id"])
         self.assertTrue(user.check_password(PASSWORD))
@@ -473,9 +478,12 @@ class APITests(Fixtures, TestCase):
 
     def test_course_crud_keeps_catalogue_without_creating_timetable_occupancy(self):
         self.login(self.admin)
+        programme = Programme.objects.create(code="CS-BSC", name="Computer Science BSc", department=self.cs)
         data = self.check(
             self.client_api.request(
-                "POST", "/api/courses", {"course_code": "WM9QF", "course_name": "Software development"}
+                "POST", "/api/courses", {
+                    "course_code": "WM9QF", "course_name": "Software development", "programme_ids": [programme.pk]
+                }
             ),
             201,
         )
