@@ -4,6 +4,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
+from booking.audit_logging import logged_command
 
 class Command(BaseCommand):
     help = "Verify database connectivity, migrations, and SQLite integrity; optionally settle due bookings."
@@ -13,6 +14,7 @@ class Command(BaseCommand):
             "--repair", action="store_true", help="Process one bounded batch of due bookings."
         )
 
+    @logged_command("startup_check")
     def handle(self, *args, **options):
         try:
             connection.ensure_connection()

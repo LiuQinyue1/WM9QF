@@ -11,9 +11,11 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from booking.accounts import validate_account
+from booking.audit_logging import logged_command
 from booking.crypto import blind_index
 from booking.errors import AppError
 from booking.models import AuditEvent, Department, Programme, User
+from booking.observability import capture_context, emit_event
 
 REQUIRED_COLUMNS = {"school_id", "user_name", "email_address", "department_code", "programme_code"}
 ALLOWED_COLUMNS = REQUIRED_COLUMNS | {"card_id"}
@@ -127,6 +129,7 @@ class Command(BaseCommand):
             help="Processing chunk size (1-1000); the whole import remains one database transaction.",
         )
 
+    @logged_command("import_students")
     def handle(self, *args, **options):
         batch_size = options["batch_size"]
         if not 1 <= batch_size <= 1000:
@@ -134,6 +137,10 @@ class Command(BaseCommand):
         source, rows = read_rows(options["csv_file"])
         drafts = prepare_students(rows)
         if options["dry_run"]:
+            emit_event(
+                "students.import.validated", category="audit", command="import_students",
+                count=len(drafts), outcome="success",
+            )
             self.stdout.write(self.style.SUCCESS(
                 f"Dry run passed: {len(drafts)} students validated. No accounts or credential files were written."
             ))
@@ -204,6 +211,11 @@ class Command(BaseCommand):
             raise CommandError(
                 "Import failed; no accounts were committed. Check destination permissions, disk space or duplicate data."
             ) from error
+        log_context, imported_count = capture_context(), len(drafts)
+        transaction.on_commit(lambda: emit_event(
+            "students.import.completed", category="audit", command="import_students",
+            count=imported_count, outcome="success", context=log_context,
+        ), robust=True)
         self.stdout.write(self.style.SUCCESS(
             f"Imported {len(drafts)} students. Temporary credentials written to: {destination}. "
             "Each student must change the password at first sign-in."

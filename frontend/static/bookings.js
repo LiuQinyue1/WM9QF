@@ -350,27 +350,11 @@ export async function renderNotifications(app) {
   }, 'You are all caught up. No notifications yet.');
 }
 
-export async function renderAccount(app) {
-  const isCurrent = currentView(app);
-  const root = el('section', {class: 'stack'}, el('p', {class: 'muted'}, 'Loading your account…'));
-  app.content.replaceChildren(root);
-  const session = await app.api.get('/api/auth/me');
-  if (!root.isConnected || !isCurrent()) return;
-  const user = session.user;
-  app.user = user;
-  if (session.csrf_token) app.api.csrf = session.csrf_token;
-  const department = app.catalog.departments?.find(item => item.id === user.department_id);
-  root.replaceChildren(el('div', {class: 'page-heading'}, el('div', {}, el('span', {class: 'eyebrow'}, 'YOUR CAMPUS IDENTITY'), el('h1', {}, 'My account'))), el('div', {class: 'panel'}, el('h2', {}, user.user_name), el('dl', {class: 'detail-grid'},
-    detail('University username', user.school_id), detail('Email', user.email_address), detail('Role', label(user.role)),
-    detail('Department', user.department_name || department?.name || 'Not assigned'), detail('Programme', user.programme_name || 'Not assigned'), detail('Account status', user.is_active ? 'Active' : 'Inactive'),
-    detail('Booking access', user.suspended_until && user.suspended_until > nowSeconds() ? `Suspended until ${formatDateTime(user.suspended_until)}` : 'No current suspension')),
-  el('p', {class: 'muted'}, 'You can change your password below. Contact an administrator to update your university username, programme or ID card.')));
-
-  if (user.must_change_password) root.append(el('div', {class: 'notice warning', role: 'status'}, 'Set a new password before accessing bookings or other campus services. Your temporary password grants access only to this password change.'));
+// 普通改密弹窗和首次登录页面共用字段与提交逻辑；此函数不创建 form。
+function passwordEditor(app, user, isCurrent) {
   const passwordField = (name, text, autocomplete) => {
-    // HTML 长度约束按 UTF-16 计数；密码改用 Unicode 码点校验，与服务器一致。
-    const control = input(name, '', 'password', {required: true, autocomplete, spellcheck: 'false', autocapitalize: 'none'});
-    if (autocomplete === 'new-password') control.setAttribute('aria-describedby', 'change-password-rules');
+    // HTML minlength/maxlength 按 UTF-16 计数；改用 Unicode 码点校验，与后端一致。
+    const control = input(name, '', 'password', {required: true, autocomplete, spellcheck: 'false', autocapitalize: 'none', 'aria-invalid': 'false'});
     const toggle = button('Show', () => {
       const visible = control.type === 'password';
       control.type = visible ? 'text' : 'password';
@@ -382,48 +366,168 @@ export async function renderAccount(app) {
     toggle.setAttribute('aria-pressed', 'false');
     const group = field(text, el('div', {class: 'password-wrap'}, control, toggle));
     toggle.setAttribute('aria-controls', control.id);
-    return {control, group};
+    const error = el('p', {id: `${control.id}-error`, class: 'field-error', hidden: true});
+    group.append(error);
+    control.addEventListener('invalid', () => {
+      error.textContent = `Enter ${text.toLowerCase()}.`;
+      error.hidden = false;
+      control.setAttribute('aria-invalid', 'true');
+    });
+    control.addEventListener('input', () => {
+      error.textContent = '';
+      error.hidden = true;
+      control.setAttribute('aria-invalid', 'false');
+    });
+    return {control, toggle, group, error};
   };
   const current = passwordField('current_password', 'Current password', 'current-password');
   const next = passwordField('new_password', 'New password', 'new-password');
   const confirm = passwordField('confirm_password', 'Confirm new password', 'new-password');
-  const feedback = el('p', {class: 'form-error', role: 'alert', tabindex: '-1'});
-  const submit = el('button', {type: 'submit', class: 'btn btn-primary'}, 'Change password');
-  const passwordForm = el('form', {class: 'stack', 'aria-label': 'Change password'},
-    el('h2', {}, 'Change password'),
-    el('p', {id: 'change-password-rules', class: 'muted'}, 'Use 8–32 characters. Choose a unique password or passphrase. Common passwords and passwords similar to your account details are not accepted. There is no required mix of character types.'),
-    el('div', {class: 'form-grid'}, current.group, next.group, confirm.group),
-    el('p', {class: 'muted'}, 'After changing your password, all sessions will end and you will sign in again with your new password.'), feedback, submit);
-  let submitting = false;
-  passwordForm.addEventListener('submit', async event => {
-    event.preventDefault();
-    if (submitting || !isCurrent()) return;
-    feedback.textContent = '';
+  const entries = [current, next, confirm];
+  const rulesId = `${next.control.id}-rules`;
+  for (const entry of entries) entry.control.setAttribute('aria-describedby', `${entry === current ? '' : `${rulesId} `}${entry.error.id}`);
+  const content = el('div', {class: 'password-editor'},
+    input('username', user.school_id, 'hidden', {autocomplete: 'username'}),
+    el('div', {id: rulesId, class: 'password-policy'},
+      el(user.must_change_password ? 'h2' : 'h3', {}, 'Choose a strong password'),
+      el('ul', {class: 'password-policy-list'},
+        el('li', {}, 'Use 8–32 characters; spaces and Unicode are allowed.'),
+        el('li', {}, 'Avoid common passwords, only numbers, or your account details.'),
+        el('li', {}, 'Choose a password different from your current one.')),
+      el('p', {class: 'muted'}, 'No required mix of uppercase letters, numbers or symbols.')),
+    el('div', {class: 'password-fields'}, current.group, next.group, confirm.group),
+    el('p', {class: 'password-session-note'}, 'After saving, all sessions will end. Sign in again with your new password.'));
+  const clear = () => {
+    for (const entry of entries) {
+      entry.control.value = '';
+      entry.control.type = 'password';
+    }
+  };
+  const invalid = (entry, message) => {
+    entry.error.textContent = message;
+    entry.error.hidden = false;
+    entry.control.setAttribute('aria-invalid', 'true');
+    const error = new Error(message);
+    error.focusTarget = entry.control;
+    return error;
+  };
+  let busy = false;
+  async function send() {
+    if (busy || !isCurrent() || !content.isConnected) throw new Error('Reopen this form from your current account.');
+    for (const entry of entries) {
+      entry.error.textContent = '';
+      entry.error.hidden = true;
+      entry.control.setAttribute('aria-invalid', 'false');
+    }
+    if (!current.control.value || Array.from(current.control.value).length > 256) throw invalid(current, 'Enter your current password.');
     const length = Array.from(next.control.value).length;
-    if (length < 8 || length > 32) { feedback.textContent = 'Your new password must contain 8–32 characters.'; next.control.focus(); return; }
-    if (next.control.value !== confirm.control.value) { feedback.textContent = 'The new passwords do not match.'; confirm.control.focus(); return; }
-    if (next.control.value === current.control.value) { feedback.textContent = 'Choose a password different from your current password.'; next.control.focus(); return; }
-    submitting = true;
-    const controls = [...passwordForm.querySelectorAll('input, button')];
-    controls.forEach(control => { control.disabled = true; });
-    submit.textContent = 'Changing password…';
+    if (length < 8 || length > 32) throw invalid(next, 'Your new password must contain 8–32 characters.');
+    if (next.control.value !== confirm.control.value) throw invalid(confirm, 'The new passwords do not match.');
+    if (next.control.value === current.control.value) throw invalid(next, 'Choose a password different from your current password.');
+    busy = true;
+    entries.forEach(({control, toggle}) => { control.disabled = toggle.disabled = true; });
     try {
       await app.api.write('/api/auth/change-password', {body: {
         current_password: current.control.value, new_password: next.control.value, confirm_password: confirm.control.value,
       }});
-      current.control.value = next.control.value = confirm.control.value = '';
-      // 服务端已结束会话；只清理本地身份，不再发送可能竞争的退出请求。
-      if (app.user?.user_id === user.user_id) app.passwordChanged();
+      clear();
     } catch (error) {
-      if (root.isConnected && isCurrent()) { feedback.textContent = error.message; feedback.focus(); }
+      if (error.code === 'CURRENT_PASSWORD_INCORRECT') throw invalid(current, error.message);
+      if (['INVALID_PASSWORD', 'PASSWORD_UNCHANGED'].includes(error.code)) throw invalid(next, error.message);
+      if (error.code === 'PASSWORD_CONFIRMATION_MISMATCH') throw invalid(confirm, error.message);
+      throw error;
+    } finally {
+      busy = false;
+      entries.forEach(({control, toggle}) => { control.disabled = toggle.disabled = false; });
+    }
+  }
+  return {content, send, clear};
+}
+
+async function openPasswordChange(app, user, isCurrent) {
+  if (!isCurrent()) return;
+  const editor = passwordEditor(app, user, isCurrent);
+  let changed = false;
+  try {
+    changed = await app.dialog({
+      title: 'Change password', className: 'password-dialog',
+      description: `Update the password for ${user.school_id}.`,
+      content: editor.content, submitLabel: 'Change password', busyLabel: 'Changing password…',
+      onSubmit: editor.send,
+    });
+  } finally {
+    // 取消、Esc、切页或成功关闭时都清除保留在控件对象中的密码。
+    editor.clear();
+  }
+  if (changed && isCurrent()) app.passwordChanged();
+}
+
+function renderRequiredPassword(app, root, user, isCurrent) {
+  const editor = passwordEditor(app, user, isCurrent);
+  const feedback = el('p', {class: 'form-error', role: 'alert', tabindex: '-1'});
+  const submit = el('button', {type: 'submit', class: 'btn btn-primary'}, 'Change password');
+  const form = el('form', {class: 'panel password-required-form', 'aria-label': 'Change password'},
+    editor.content, feedback, el('div', {class: 'password-actions'}, submit));
+  let submitting = false;
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submitting || !isCurrent()) return;
+    submitting = true;
+    submit.disabled = true;
+    submit.textContent = 'Changing password…';
+    feedback.textContent = '';
+    try {
+      await editor.send();
+      if (isCurrent()) app.passwordChanged();
+    } catch (error) {
+      if (root.isConnected && isCurrent()) {
+        feedback.textContent = error.message;
+        (error.focusTarget || feedback).focus();
+      }
     } finally {
       submitting = false;
-      controls.forEach(control => { control.disabled = false; });
+      submit.disabled = false;
       submit.textContent = 'Change password';
     }
   });
-  root.append(el('section', {class: 'panel'}, passwordForm));
-  if (user.must_change_password) return;
+  root.className = 'password-required-page stack';
+  root.replaceChildren(
+    el('div', {class: 'page-heading'}, el('div', {}, el('span', {class: 'eyebrow'}, 'SECURE YOUR ACCOUNT'),
+      el('h1', {}, 'Change password'), el('p', {class: 'muted'}, 'Set a new password before accessing bookings or other campus services.'))),
+    el('div', {class: 'password-identity'}, el('strong', {}, user.user_name),
+      el('span', {}, `${user.school_id} · ${user.programme_name || 'Programme not assigned'}`)),
+    form);
+  // DOM 被账户切换/退出移除时清理密码；测试或旧环境没有观察器时仍靠成功/关闭清理。
+  if (typeof MutationObserver !== 'undefined') {
+    const observer = new MutationObserver(() => {
+      if (!root.isConnected) { editor.clear(); observer.disconnect(); }
+    });
+    observer.observe(document.body, {childList: true, subtree: true});
+  }
+}
+
+export async function renderAccount(app) {
+  const isCurrent = currentView(app);
+  const root = el('section', {class: 'stack'}, el('p', {class: 'muted'}, 'Loading your account…'));
+  app.content.replaceChildren(root);
+  const session = await app.api.get('/api/auth/me');
+  if (!root.isConnected || !isCurrent()) return;
+  const user = session.user;
+  app.user = user;
+  if (session.csrf_token) app.api.csrf = session.csrf_token;
+  if (user.must_change_password) { renderRequiredPassword(app, root, user, isCurrent); return; }
+  const department = app.catalog.departments?.find(item => item.id === user.department_id);
+  root.replaceChildren(el('div', {class: 'page-heading'}, el('div', {}, el('span', {class: 'eyebrow'}, 'YOUR CAMPUS IDENTITY'), el('h1', {}, 'My account'))), el('div', {class: 'panel'}, el('h2', {}, user.user_name), el('dl', {class: 'detail-grid'},
+    detail('University username', user.school_id), detail('Email', user.email_address), detail('Role', label(user.role)),
+    detail('Department', user.department_name || department?.name || 'Not assigned'), detail('Programme', user.programme_name || 'Not assigned'), detail('Account status', user.is_active ? 'Active' : 'Inactive'),
+    detail('Booking access', user.suspended_until && user.suspended_until > nowSeconds() ? `Suspended until ${formatDateTime(user.suspended_until)}` : 'No current suspension')),
+  el('p', {class: 'muted'}, 'Contact an administrator to update your university username, programme or ID card.')));
+  const change = button('Change password', safeAction(app, () => openPasswordChange(app, user, isCurrent)), 'btn btn-primary');
+  change.setAttribute('aria-haspopup', 'dialog');
+  root.append(el('section', {class: 'panel account-security-card', 'aria-label': 'Account security'},
+    el('span', {class: 'account-security-icon', 'aria-hidden': 'true'}),
+    el('div', {class: 'account-security-copy'}, el('h2', {}, 'Account security'), el('p', {class: 'muted'}, 'Keep your account private with a unique password. You can update it here at any time.')),
+    change));
   root.append(el('div', {class: 'notice'}, el('strong', {}, 'Attendance matters'), el('p', {}, 'Check in within your booking window and check out when finished. Two valid no-shows within a rolling 30-day period can suspend normal booking access. An administrator can review an incorrectly recorded absence.')));
   // 管理员的缺席接口返回全体用户，因此个人页面显式标记范围。
   root.append(el('h2', {}, user.role === 'ADMIN' ? 'All attendance records' : 'My attendance records'));

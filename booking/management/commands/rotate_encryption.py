@@ -6,6 +6,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from booking.fields import EncryptedBinaryField, EncryptedTextField
+from booking.audit_logging import logged_command
 
 
 class Command(BaseCommand):
@@ -14,6 +15,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--batch", type=int, default=100)
 
+    @logged_command("rotate_encryption")
     def handle(self, *args, **options):
         if not settings.MAINTENANCE_MODE:
             raise CommandError(

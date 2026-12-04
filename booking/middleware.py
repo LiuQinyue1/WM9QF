@@ -38,7 +38,9 @@ def success(data, status=200):
 
 
 def failure(status, code, message):
-    return JsonResponse({"error": {"code": code, "message": message}}, status=status)
+    response = JsonResponse({"error": {"code": code, "message": message}}, status=status)
+    response.campus_error_code = code
+    return response
 
 
 def error_response(error):
@@ -53,13 +55,15 @@ def error_response(error):
     if isinstance(error, IntegrityError):
         return failure(409, "DATA_CONFLICT", "The change conflicts with an existing record or reservation.")
     if isinstance(error, (OperationalError, DatabaseError)):
-        LOGGER.warning("Database unavailable; request was not confirmed.")
+        from .observability import emit_event
+        emit_event("database.unavailable", level=logging.WARNING, error_code="DATABASE_BUSY", exc_info=(type(error), error, error.__traceback__))
         return failure(
             503, "DATABASE_BUSY", "The database is temporarily unavailable. Retry with the same request key."
         )
     if isinstance(error, ValidationError):
         return failure(422, "INVALID_INPUT", "One or more values do not meet the validation rules.")
-    LOGGER.error("Unhandled backend error", exc_info=(type(error), error, error.__traceback__))
+    from .observability import emit_event
+    emit_event("application.unhandled_error", level=logging.ERROR, error_code="INTERNAL_ERROR", exc_info=(type(error), error, error.__traceback__))
     return failure(500, "INTERNAL_ERROR", "The request could not be completed.")
 
 

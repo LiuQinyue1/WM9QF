@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 
 from booking.demo_catalogue import load_catalogue
+from booking.audit_logging import logged_command
 
 
 class Command(BaseCommand):
@@ -15,6 +16,7 @@ class Command(BaseCommand):
             help="Assign only matching student-<department>@campus.demo accounts that have no programme.",
         )
 
+    @logged_command("load_course_catalogue")
     def handle(self, *args, **options):
         try:
             _, counts = load_catalogue(assign_demo_users=options["assign_demo_users"])

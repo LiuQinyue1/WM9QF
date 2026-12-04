@@ -131,6 +131,7 @@ INSTALLED_APPS = [
     "booking.apps.BookingConfig",
 ]
 MIDDLEWARE = [
+    "booking.request_logging.RequestLoggingMiddleware",
     "booking.middleware.TrustedProxyMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "booking.middleware.ApiMiddleware",
@@ -198,9 +199,22 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = REQUEST_MAX_BYTES
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 50
 FILE_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
 MAINTENANCE_MODE = flag("MAINTENANCE_MODE")
-LOGGING = {
-    "version": 1,
-    "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "root": {"handlers": ["console"], "level": "INFO"},
-}
+from booking.observability import make_logging_config
+
+CAMPUS_LOG_TO_FILE = flag("CAMPUS_LOG_TO_FILE", True)
+CAMPUS_LOG_DIR = Path(os.environ.get("CAMPUS_LOG_DIR", DATA_DIR / "logs")).resolve()
+if CAMPUS_LOG_DIR.is_relative_to(BASE_DIR / "frontend"):
+    raise ImproperlyConfigured("Log files must not be stored under frontend assets.")
+CAMPUS_LOG_LEVEL = os.environ.get("CAMPUS_LOG_LEVEL", "INFO").upper()
+if CAMPUS_LOG_LEVEL not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+    raise ImproperlyConfigured("CAMPUS_LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL.")
+try:
+    CAMPUS_LOG_MAX_BYTES = int(os.environ.get("CAMPUS_LOG_MAX_BYTES", "10485760"))
+    CAMPUS_LOG_BACKUP_COUNT = int(os.environ.get("CAMPUS_LOG_BACKUP_COUNT", "5"))
+except ValueError as exc:
+    raise ImproperlyConfigured("Log rotation limits must be integers.") from exc
+if not 65536 <= CAMPUS_LOG_MAX_BYTES <= 1073741824 or not 1 <= CAMPUS_LOG_BACKUP_COUNT <= 100:
+    raise ImproperlyConfigured("Log size must be 64 KiB–1 GiB; backup count must be 1–100.")
+LOGGING = make_logging_config(CAMPUS_LOG_DIR, CAMPUS_LOG_LEVEL, CAMPUS_LOG_TO_FILE,
+                              CAMPUS_LOG_MAX_BYTES, CAMPUS_LOG_BACKUP_COUNT,
+                              "production" if APP_PRODUCTION else "local")

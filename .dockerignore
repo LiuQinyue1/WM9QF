@@ -6,6 +6,12 @@ __pycache__
 .env
 deploy/.env
 data
+logs
+**/logs
+*.jsonl
+**/*.jsonl
+*.jsonl.*
+**/*.jsonl.*
 *.sqlite*
 *.cbk
 *.backup

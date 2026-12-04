@@ -13,3 +13,6 @@ data/
 .coverage
 .pytest_cache/
 .ruff_cache/
+logs/
+*.jsonl
+*.jsonl.*

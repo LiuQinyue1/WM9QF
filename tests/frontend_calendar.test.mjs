@@ -49,6 +49,22 @@ test('clock update changes an existing button and its accessible label at the bo
   assert.equal(slotButton.children, children, 'The clock update must not replace DOM children or reopen a dialog.');
 });
 
+test('calendar accessible names include the same visible booking or occupancy labels', () => {
+  for (const [event, visible] of [
+    [null, '+ Book'],
+    [{colour:'reserved',status:'CONFIRMED'}, 'Reserved'],
+    [{colour:'occupied',status:'CHECKED_IN'}, 'In use'],
+    [{colour:'unavailable',status:'PENDING'}, 'Pending'],
+    [{colour:'reserved',status:'CONFIRMED',owned:true}, 'Your booking'],
+  ]) {
+    const attributes = {};
+    const slot = {setAttribute(name, value) { attributes[name] = value; }};
+    updateCalendarSlot(slot, utc('14:15:00'), event, true, utc('14:12:00'));
+    assert.ok(attributes['aria-label'].startsWith(`${visible} — `));
+    assert.match(attributes['aria-label'], /14:15 UTC:/);
+  }
+});
+
 test('mandatory password change enters account shell without requesting protected catalogue', async () => {
   const calls = [];
   const app = {

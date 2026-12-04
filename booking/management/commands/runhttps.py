@@ -9,6 +9,8 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.core.servers.basehttp import WSGIRequestHandler, WSGIServer, get_internal_wsgi_application
 
+from booking.audit_logging import logged_command
+from booking.observability import emit_event
 
 class HTTPSHandler(WSGIRequestHandler):
     def get_environ(self):
@@ -50,6 +52,7 @@ class Command(BaseCommand):
         parser.add_argument("--cert", default=str(settings.BASE_DIR / "data" / "tls" / "localhost.crt"))
         parser.add_argument("--key", default=str(settings.BASE_DIR / "data" / "tls" / "localhost.key"))
 
+    @logged_command("runhttps")
     def handle(self, *args, **options):
         if settings.APP_PRODUCTION:
             raise CommandError(
@@ -68,6 +71,7 @@ class Command(BaseCommand):
         with LocalTLSServer((options["host"], options["port"]), HTTPSHandler) as server:
             server.socket = context.wrap_socket(server.socket, server_side=True)
             server.set_app(get_internal_wsgi_application())
+            emit_event("server.started", command="runhttps", outcome="success")
             self.stdout.write(
                 self.style.SUCCESS(f"HTTPS API: https://localhost:{options['port']}/api/health")
             )
@@ -75,4 +79,5 @@ class Command(BaseCommand):
             try:
                 server.serve_forever()
             except KeyboardInterrupt:
+                emit_event("server.stopped", command="runhttps", outcome="cancelled")
                 self.stdout.write("HTTPS server stopped.")

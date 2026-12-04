@@ -11,6 +11,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
+from booking.audit_logging import logged_command
 
 def write_private(path, data):
     with path.open("xb") as stream:
@@ -24,6 +25,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--directory", default=str(settings.BASE_DIR / "data" / "tls"))
 
+    @logged_command("create_local_cert")
     def handle(self, *args, **options):
         if settings.APP_PRODUCTION:
             raise CommandError(

@@ -86,6 +86,8 @@ deploy/                    PostgreSQL + Redis + Gunicorn + Caddy 配置
 
 密码先做带盐 Argon2 哈希，再加密存储；姓名、邮箱、原因、证据、通知与回执等敏感字段及备份采用认证加密。账号编号、时间、资源和关系字段仍用于查询；这不等于整个磁盘已经加密。生产还需配置卷加密与密钥管理，详见 [SECURITY.md](docs/SECURITY.md)。
 
+服务端默认在 `data/logs` 写入访问、业务审计、应用及错误 JSON Lines 日志，带 UTC 时间和 `X-Request-ID` 关联，按大小轮转并排除凭证与个人输入。Docker 使用容器日志驱动保存。查看命令、配置、字段及留存边界见 [服务端日志说明](docs/SERVER_LOGGING.md)；无需新增依赖或数据库迁移。
+
 ## 测试、部署与迁移
 
 ```powershell

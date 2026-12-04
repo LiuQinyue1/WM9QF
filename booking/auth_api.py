@@ -1,5 +1,7 @@
 """本人修改密码：重验旧密码，提交成功后撤销原登录会话。"""
 
+import logging
+
 from django.contrib.auth import logout
 from django.contrib.auth.hashers import check_password
 from django.db import transaction
@@ -8,9 +10,22 @@ from .accounts import validate_new_password
 from .errors import AppError
 from .middleware import password_change_limits, success
 from .models import AuditEvent, User
+from .observability import emit_event
 
 
 def change_password(request):
+    try:
+        return _change_password(request)
+    except AppError as error:
+        user = getattr(request, "user", None)
+        emit_event(
+            "auth.password_change", category="audit", level=logging.WARNING,
+            actor_id=getattr(user, "pk", None), outcome="failure", error_code=error.code,
+        )
+        raise
+
+
+def _change_password(request):
     # 延迟导入通用请求解析函数，避免路由导入时出现循环依赖。
     from .api import actor, body, method
 

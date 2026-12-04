@@ -144,6 +144,7 @@ def _settle_locked(owner, booking, now):
         return None
     if booking.is_takeover and booking.end_at - booking.start_at < timedelta(minutes=15):
         save_booking(booking, {"status": "CANCELLED", "cancel_reason": "SHORT_TAKEOVER_EXPIRED"}, now)
+        audit(None, "SHORT_TAKEOVER_EXPIRED", booking, now)
         return None
     save_booking(booking, {"status": "CANCELLED", "cancel_reason": "NO_SHOW"}, now)
     occurred_at = policy.checkin_deadline(booking) + timedelta(microseconds=1)

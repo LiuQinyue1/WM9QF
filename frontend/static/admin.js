@@ -131,7 +131,8 @@ function userForm(app, item, onComplete) {
   const editing = Boolean(item);
   const user = item || { role: 'STUDENT', is_active: true };
   const school = input('school_id', user.school_id || '', 'text', {
-    required: true, maxLength: 150, pattern: '[A-Za-z0-9][A-Za-z0-9._-]{0,149}',
+    // HTML pattern 使用 Unicode Sets (v) 模式，字符组中的连字符必须转义。
+    required: true, maxLength: 150, pattern: '[A-Za-z0-9][A-Za-z0-9._\\-]{0,149}',
     autoComplete: 'off',
   });
   if (editing) school.disabled = true;
@@ -264,10 +265,10 @@ function courseForm(app, item, onComplete) {
 }
 
 async function renderUsers(app, root) {
-  const search = input('q', '', 'search', { placeholder: 'Search school ID prefix', maxLength: 150, 'aria-label': 'Search school ID prefix' });
+  const search = input('q', '', 'search', { placeholder: 'Enter a username prefix', maxLength: 150 });
   let term = '';
   let list;
-  const filter = el('form', { class: 'toolbar', 'aria-label': 'Filter accounts' }, search, el('button', { type: 'submit', class: 'btn' }, 'Search'),
+  const filter = el('form', { class: 'toolbar filter-toolbar', 'aria-label': 'Filter accounts' }, field('Search university username', search), el('button', { type: 'submit', class: 'btn' }, 'Search'),
     button('Clear', () => { search.value = ''; term = ''; list.refresh(); }, 'btn'));
   root.append(header('Accounts', 'Manage campus identities, access, departments and programmes.', actionGroup(
     button('Refresh', () => list.refresh(), 'btn'), button('Create account', () => userForm(app, null, list.refresh), 'btn btn-primary'))));
@@ -289,16 +290,14 @@ async function renderUsers(app, root) {
 }
 
 async function renderResources(app, root) {
-  const search = input('q', '', 'search', { placeholder: 'Search name or code', maxLength: 100, 'aria-label': 'Search resources' });
+  const search = input('q', '', 'search', { placeholder: 'Name or code', maxLength: 100 });
   const type = select('type_code', [{ value: '', label: 'All resource types' }, ...(app.catalog.resource_types || []).map(option)], '');
-  type.setAttribute('aria-label', 'Filter by resource type');
   const status = select('status', [{ value: '', label: 'All statuses' }, ...['ACTIVE', 'MAINTENANCE', 'RETIRED'].map(option)], '');
-  status.setAttribute('aria-label', 'Filter by status');
   let filters = {};
   let list;
   root.append(header('Manage resources', 'Keep campus spaces, equipment and availability up to date.', actionGroup(
     button('Refresh', () => list.refresh(), 'btn'), button('Create resource', () => resourceForm(app, null, list.refresh), 'btn btn-primary'))));
-  const filter = el('form', { class: 'toolbar', 'aria-label': 'Filter resources' }, search, type, status, el('button', { type: 'submit', class: 'btn' }, 'Apply filters'));
+  const filter = el('form', { class: 'toolbar filter-toolbar', 'aria-label': 'Filter resources' }, field('Search resources', search), field('Resource type', type), field('Status', status), el('button', { type: 'submit', class: 'btn' }, 'Apply filters'));
   const panel = el('section', { class: 'panel' }, filter);
   root.append(panel);
   list = paginated(app, panel, '/api/resources', () => filters, items => items.length ? table(

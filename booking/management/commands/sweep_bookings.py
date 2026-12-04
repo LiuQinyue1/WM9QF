@@ -7,10 +7,9 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import OperationalError, close_old_connections
 
 from booking.errors import AppError
+from booking.audit_logging import logged_command
+from booking.observability import emit_event
 from booking.services import sweep_due
-
-LOGGER = logging.getLogger(__name__)
-
 
 class Command(BaseCommand):
     help = "Settle overdue/pending bookings and expired suspensions in bounded batches."
@@ -20,6 +19,7 @@ class Command(BaseCommand):
         parser.add_argument("--interval", type=int, default=5)
         parser.add_argument("--batch", type=int, default=100)
 
+    @logged_command("sweep_bookings")
     def handle(self, *args, **options):
         if not 1 <= options["interval"] <= 3600 or not 1 <= options["batch"] <= 1000:
             raise CommandError("Interval must be 1–3600 seconds and batch size 1–1000.")
@@ -34,11 +34,25 @@ class Command(BaseCommand):
                         raise CommandError(
                             "Booking settlement failed; no partial transaction was committed."
                         ) from exc
-                    LOGGER.warning("Database temporarily busy; booking scan will retry.")
+                    emit_event(
+                        "booking.sweep.retry", command="sweep_bookings", outcome="retry",
+                        error_code="DATABASE_BUSY", level=logging.WARNING,
+                    )
                 else:
-                    self.stdout.write(str(counts))
+                    counters = {name: counts.get(name, 0) for name in (
+                        "no_shows", "expired_pending", "restored_users", "skipped"
+                    )}
+                    emit_event(
+                        "booking.sweep.batch", command="sweep_bookings", outcome="success",
+                        level=logging.INFO if any(counters.values()) or not options["watch"] else logging.DEBUG,
+                        **counters,
+                    )
+                    # watch 由结构化日志报告有效工作；空闲轮次不刷屏。
+                    if not options["watch"]:
+                        self.stdout.write(str(counts))
                 if not options["watch"]:
                     break
                 time.sleep(options["interval"])
         except KeyboardInterrupt:
+            emit_event("booking.sweep.stopped", command="sweep_bookings", outcome="cancelled")
             self.stdout.write("Booking scanner stopped.")

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 
 const source = await readFile(new URL('../frontend/static/core.js', import.meta.url), 'utf8');
 const { el, field, input, button } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
@@ -99,4 +100,19 @@ test('页面入口声明英文、UTF-8、标题与可缩放视口', async () => 
   assert.match(html, /name="viewport"[^>]*width=device-width/);
   assert.doesNotMatch(html, /user-scalable\s*=\s*no|maximum-scale\s*=\s*1/);
   assert.doesNotMatch(html, /\son\w+\s*=|\sstyle\s*=/i);
+});
+
+test('学号 pattern 符合 HTML 的 v 模式，允许字母学号与连字符并拒绝非法字符', async () => {
+  const admin = await readFile(new URL('../frontend/static/admin.js', import.meta.url), 'utf8');
+  // 取源码中的字符串字面量，不复制正则表达式，避免遗漏未来的表单变更。
+  const literal = admin.match(/\bpattern:\s*('(?:\\.|[^'\\])*')/)?.[1];
+  assert.ok(literal, 'The username input must keep its explicit pattern.');
+  const pattern = runInNewContext(literal, Object.create(null), {timeout: 100});
+  const expression = new RegExp(`^(?:${pattern})$`, 'v');
+  for (const identifier of ['u5839963', 'student-cs', 'a.b_c-7', 'a'.repeat(150)]) {
+    assert.equal(expression.test(identifier), true, identifier);
+  }
+  for (const identifier of ['', '-student', 'student name', 'student@example.test', 'a/b', 'a'.repeat(151)]) {
+    assert.equal(expression.test(identifier), false, identifier);
+  }
 });

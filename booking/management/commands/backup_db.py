@@ -1,5 +1,6 @@
 from django.core.management.base import BaseCommand, CommandError
 
+from booking.audit_logging import logged_command
 from scripts.operational.backups import publish_backup
 
 
@@ -11,6 +12,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("output")
 
+    @logged_command("backup_db")
     def handle(self, *args, **options):
         try:
             output = publish_backup(options["output"])

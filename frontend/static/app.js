@@ -2,6 +2,8 @@ import {ApiClient, el, button, field, input, select, badge, formatDate, formatTi
 import {renderAdmin} from './admin.js';
 import {renderBookings, renderNotifications, renderAccount, openBooking} from './bookings.js';
 
+let dialogSequence = 0;
+
 // 页面和 API 同源；身份、资源权限、时间与并发冲突始终由后端最终判断。
 const TYPES = {
   STUDY_ROOM: ['Study rooms', 'room'], COMPUTER_LAB: ['Computer labs', 'computer'],
@@ -50,7 +52,8 @@ export function calendarSlotState(slot, event, canBook, now) {
 
 export function updateCalendarSlot(slotButton, slot, event, canBook, now) {
   const state=calendarSlotState(slot,event,canBook,now);
-  const description=`${formatDate(slot)}, ${formatTime(slot)} UTC: ${state.label}`;
+  const visibleLabel=event ? (event.owned?'Your booking':event.colour==='occupied'?'In use':event.colour==='unavailable'?'Pending':'Reserved') : state.colour==='free'?'+ Book':null;
+  const description=`${visibleLabel?`${visibleLabel} — `:''}${formatDate(slot)}, ${formatTime(slot)} UTC: ${state.label}`;
   slotButton.className=`slot ${state.colour}`;
   slotButton.disabled=state.disabled;
   slotButton.setAttribute('aria-label',description);
@@ -76,13 +79,17 @@ export class CampusApp {
   passwordChanged(){this.api.resetSession();this.user=null;this.resourceState.selected=null;document.querySelectorAll('dialog').forEach(dialog=>dialog.close());this.showLogin('Password changed. Please sign in again with your new password.');}
   stopCalendarClock(){if(this.calendarTimer!=null)window.clearInterval(this.calendarTimer);this.calendarTimer=null;this.calendarSync=null;}
   showLogin(message='') {
+    document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());
     this.stopCalendarClock();this.generation++; this.root.replaceChildren();
+    document.title='Sign in · Campus Booking';
     const identifier=input('identifier','','text',{required:true,autocomplete:'username',placeholder:'e.g. u1234567 or university email'});
     const password=input('password','','password',{required:true,autocomplete:'current-password',placeholder:'Enter your password'});
     const error=el('p',{class:'form-error',role:'alert'},message);
     const submit=el('button',{class:'btn btn-primary login-submit',type:'submit'},'Sign in');
-    const show=button('Show',()=>{password.type=password.type==='password'?'text':'password';show.textContent=password.type==='password'?'Show':'Hide';},'password-toggle');
+    const show=button('Show',()=>{password.type=password.type==='password'?'text':'password';const visible=password.type==='text';show.textContent=visible?'Hide':'Show';show.setAttribute('aria-pressed',String(visible));show.setAttribute('aria-label',`${visible?'Hide':'Show'} password`);},'password-toggle');
+    show.setAttribute('aria-label','Show password');show.setAttribute('aria-pressed','false');
     const form=el('form',{class:'login-form'},el('span',{class:'eyebrow'},'YOUR CAMPUS, CONNECTED'),el('h1',{},'A little space.\nA lot of possibility.'),el('p',{class:'muted'},'Sign in to find a space, plan your week and get things done.'),field('University username or email',identifier),field('Password',el('div',{class:'password-wrap'},password,show)),error,submit,el('p',{class:'login-note'},'Use the account provided by your campus administrator.'));
+    show.setAttribute('aria-controls',password.id);
     form.addEventListener('submit',async e=>{
       e.preventDefault();submit.disabled=true;submit.textContent='Signing in…';error.textContent='';
       try {this.api.csrf=(await this.api.get('/api/auth/csrf')).csrf_token;const session=await this.api.write('/api/auth/login',{body:{identifier:identifier.value,password:password.value},idempotent:false});password.value='';this.user=session.user;this.api.setSession(session.csrf_token);await this.enter();}
@@ -120,13 +127,14 @@ export class CampusApp {
   navigate(route){if(this.user?.must_change_password)route='account';if(location.hash===`#${route}`)this.refresh();else location.hash=route;}
   async refresh(){return this.renderRoute();}
   async renderRoute(){
+    document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());
     this.stopCalendarClock();const route=this.user.must_change_password?'account':location.hash.slice(1)||'resources';
     if(this.user.must_change_password&&location.hash!=='#account')history.replaceState(null,'','#account');
     this.route=route;const generation=++this.generation;
     this.sidebar.classList.remove('mobile-open');document.querySelector('.menu-button')?.setAttribute('aria-expanded','false');
     this.sidebar.querySelectorAll('[data-route]').forEach(a=>{const active=a.dataset.route===route;a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
     const titles={resources:'Explore spaces',bookings:'My bookings',history:'Booking history',notifications:'Notifications',account:'My account',approvals:'Approval requests','manage-resources':'Manage resources',users:'People',courses:'Course catalogue',analytics:'Reports','no-shows':'Attendance',audit:'Activity log'};
-    this.breadcrumb.textContent=titles[route]||'Page not found';document.title=`${this.breadcrumb.textContent} · Campus Booking`;
+    this.breadcrumb.textContent=this.user.must_change_password?'Change password':titles[route]||'Page not found';document.title=`${this.breadcrumb.textContent} · Campus Booking`;
     this.content.replaceChildren(el('div',{class:'loading',role:'status'},'Loading your workspace…'));
     try {
       if(route==='resources')await this.renderResources(generation);
@@ -134,21 +142,29 @@ export class CampusApp {
       else if(route==='notifications')await renderNotifications(this);
       else if(route==='account')await renderAccount(this);
       else if(this.user.role==='ADMIN' && titles[route])await renderAdmin(this,route);
-      else this.content.replaceChildren(el('div',{class:'panel empty'},el('h2',{},'This page is not available'),button('Explore spaces',()=>this.navigate('resources'),'btn btn-primary')));
+      else this.content.replaceChildren(el('div',{class:'panel empty'},el('h1',{},'This page is not available'),button('Explore spaces',()=>this.navigate('resources'),'btn btn-primary')));
     }catch(error){if(generation===this.generation && this.user)this.content.replaceChildren(errorPanel(error,()=>this.refresh()));}
+    if(generation===this.generation&&this.user&&!document.querySelector('dialog[open]')){
+      const heading=this.content.querySelector('h1');
+      if(heading){heading.setAttribute('tabindex','-1');heading.focus({preventScroll:true});}
+    }
   }
-  dialog({title,content,onSubmit,submitLabel='Save changes'}) {
+  dialog({title,content,onSubmit,submitLabel='Save changes',busyLabel='Saving…',className='',description=''}) {
     return new Promise(resolve=>{
-      const previous=document.activeElement;const dialog=el('dialog',{class:'app-dialog','aria-label':title});let busy=false,success=false;
+      const previous=document.activeElement,id=`campus-dialog-${++dialogSequence}`;
+      const dialog=el('dialog',{class:['app-dialog',className].filter(Boolean).join(' '),'aria-labelledby':`${id}-title`,'aria-describedby':description?`${id}-description`:null});let busy=false,success=false;
+      const heading=el('h2',{id:`${id}-title`,tabindex:'-1'},title);
       const error=el('p',{class:'form-error',role:'alert',tabindex:'-1'});const close=button('×',()=>dialog.close(),'dialog-close');close.setAttribute('aria-label','Close dialog');
-      const cancel=button('Cancel',()=>dialog.close(),'btn');const submit=el('button',{class:'btn btn-primary',type:'submit'},submitLabel);
-      const form=el('form',{},el('div',{class:'dialog-header'},el('h2',{},title),close),el('div',{class:'dialog-body'},content,error),el('div',{class:'dialog-footer'},cancel,...(onSubmit?[submit]:[])));
-      form.addEventListener('submit',async e=>{e.preventDefault();if(busy||!onSubmit)return;busy=true;error.textContent='';submit.disabled=close.disabled=cancel.disabled=true;submit.textContent='Saving…';
-        try{await onSubmit(form);success=true;dialog.close();}catch(err){error.textContent=err.message+(err.code==='STALE_VERSION'?' Close this dialog and refresh before trying again.':'');error.focus();}finally{busy=false;submit.disabled=close.disabled=cancel.disabled=false;submit.textContent=submitLabel;}
+      const cancel=button(onSubmit?'Cancel':'Close',()=>dialog.close(),'btn');const submit=el('button',{class:'btn btn-primary',type:'submit'},submitLabel);
+      const form=el('form',{},el('div',{class:'dialog-header'},heading,close),el('div',{class:'dialog-body'},...(description?[el('p',{id:`${id}-description`,class:'muted dialog-description'},description)]:[]),content,error),el('div',{class:'dialog-footer'},cancel,...(onSubmit?[submit]:[])));
+      form.addEventListener('submit',async e=>{e.preventDefault();if(busy||!onSubmit)return;busy=true;error.textContent='';submit.disabled=close.disabled=cancel.disabled=true;submit.textContent=busyLabel;form.setAttribute('aria-busy','true');let focusTarget=null;
+        try{await onSubmit(form);success=true;dialog.close();}catch(err){error.textContent=err.message+(err.code==='STALE_VERSION'?' Close this dialog and refresh before trying again.':'');focusTarget=err.focusTarget||error;}finally{busy=false;submit.disabled=close.disabled=cancel.disabled=false;submit.textContent=submitLabel;form.removeAttribute('aria-busy');}
+        if(dialog.open&&focusTarget?.isConnected)focusTarget.focus();
       });
       dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
       dialog.addEventListener('close',()=>{dialog.remove();if(previous?.isConnected)previous.focus();else document.querySelector('#main-content')?.focus();resolve(success);},{once:true});
       dialog.append(form);document.body.append(dialog);dialog.showModal();
+      (content.querySelector('input:not([type="hidden"]):not(:disabled),select:not(:disabled),textarea:not(:disabled)')||heading).focus();
     });
   }
   async renderResources(generation){
@@ -159,14 +175,15 @@ export class CampusApp {
     const type=select('type',[{value:'',label:'All resource types'},...this.catalog.resource_types.map(t=>({value:t,label:TYPES[t]?.[0]||label(t)}))],state.type);type.setAttribute('aria-label','Resource type');
     const dept=select('department',[{value:'',label:'All departments'},...this.catalog.departments.map(d=>({value:d.id,label:d.name}))],state.department);dept.setAttribute('aria-label','Department');
     const available=input('available','','checkbox');available.checked=state.availableOnly;
-    const filters=el('form',{class:'resource-filters'},el('div',{class:'search-field'},icon('search'),search),type,dept,el('label',{class:'checkbox-label'},available,'Eligible for me'),el('button',{type:'submit',class:'btn'},'Search'));
-    const list=el('div',{class:'resource-list'});const listCount=el('span',{class:'muted'},'');
+    const searchField=field('Search spaces',el('div',{class:'search-field'},icon('search'),search));searchField.classList.add('resource-search');
+    const filters=el('form',{class:'resource-filters'},searchField,field('Resource type',type),field('Department',dept),el('label',{class:'checkbox-label'},available,'Eligible for me'),el('button',{type:'submit',class:'btn'},'Search'));
+    const list=el('div',{class:'resource-list'});const listCount=el('span',{class:'muted',role:'status','aria-live':'polite','aria-atomic':'true'},'');
     const listPanel=el('section',{class:'resource-panel','aria-label':'Resources'},el('div',{class:'resource-panel-heading'},el('h2',{},'Campus spaces'),listCount),list);
     const calendar=el('section',{class:'calendar-panel panel','aria-label':'Weekly availability'});
     this.content.replaceChildren(heading,info,...(this.user.suspended_until>Date.now()/1000?[el('div',{class:'notice warning'},`Normal bookings are suspended until ${formatDateTime(this.user.suspended_until)}. Eligible special requests can still be submitted with evidence.`)]:[]),filters,el('div',{class:'explorer'},listPanel,calendar));
     const current=()=>generation===this.generation&&this.content.contains(list);
     let loadId=0,calendarId=0;
-    const renderCalendar=async()=>{
+    const renderCalendar=async(focusControl=null)=>{
       this.stopCalendarClock();
       const id=++calendarId;calendar.replaceChildren(el('div',{class:'loading',role:'status'},'Loading availability…'));let resource=state.selected;
       if(!resource){calendar.replaceChildren(el('div',{class:'empty'},icon('calendar'),el('h3',{},'Choose a campus space'),el('p',{},'Select a resource to see its weekly availability.')));return;}
@@ -177,9 +194,10 @@ export class CampusApp {
         resource=data.resource;state.selected=resource;state.items=state.items.map(item=>item.resource_id===resource.resource_id?resource:item);renderList();
         const name=el('div',{},el('span',{class:'eyebrow'},TYPES[resource.type_code]?.[0]||label(resource.type_code)),el('h2',{},resource.resource_name),el('p',{class:'resource-subtitle'},resource.location||'Campus',el('span',{},' · '),`${resource.capacity} capacity`));
         const newBooking=button('＋ New booking',()=>this.beginBooking(resource),'btn btn-primary');newBooking.disabled=!resource.can_book;
-        const previous=button('‹',()=>{state.week-=7*86400;renderCalendar();},'icon-button');previous.setAttribute('aria-label','Previous week');
-        const next=button('›',()=>{state.week+=7*86400;renderCalendar();},'icon-button');next.setAttribute('aria-label','Next week');
-        const nav=el('div',{class:'calendar-controls'},el('div',{class:'week-controls'},previous,el('strong',{},`${formatDate(start)} – ${formatDate(start+6*86400)}`),next,button('Today',()=>{state.week=monday();renderCalendar();},'btn btn-small')),el('span',{class:'calendar-timezone'},'WEEK VIEW · UTC'));
+        const previous=button('‹',()=>{state.week-=7*86400;renderCalendar('previous');},'icon-button');previous.setAttribute('aria-label','Previous week');previous.dataset.calendarControl='previous';
+        const next=button('›',()=>{state.week+=7*86400;renderCalendar('next');},'icon-button');next.setAttribute('aria-label','Next week');next.dataset.calendarControl='next';
+        const today=button('Today',()=>{state.week=monday();renderCalendar('today');},'btn btn-small');today.dataset.calendarControl='today';
+        const nav=el('div',{class:'calendar-controls'},el('div',{class:'week-controls'},previous,el('strong',{},`${formatDate(start)} – ${formatDate(start+6*86400)}`),next,today),el('span',{class:'calendar-timezone'},'WEEK VIEW · UTC'));
         const legend=el('div',{class:'calendar-legend'},...[['free','Available'],['reserved','Reserved'],['occupied','In use'],['unavailable','Pending approval'],['past','Past / already started'],...(!resource.can_book?[['blocked','Not eligible']]:[])].map(([c,t])=>el('span',{},el('i',{class:`legend-dot ${c}`,'aria-hidden':'true'}),t)));
         const clockNote=el('p',{class:'calendar-help'});
         const grid=el('div',{class:'week-grid',role:'group','aria-label':'Choose an available 15-minute start time'});
@@ -220,13 +238,16 @@ export class CampusApp {
           clockNote.textContent=`Current time: ${formatTime(now)} UTC. Grey slots have already started. ${resource.can_book?'White slots, including later today, can be selected.':'This resource is view only for your account.'}`;
         };
         this.calendarSync();this.calendarTimer=window.setInterval(()=>{if(!document.hidden)this.calendarSync?.();},15000);
+        if(focusControl&&document.activeElement===document.body)calendar.querySelector(`[data-calendar-control="${focusControl}"]`)?.focus();
       }catch(error){if(current()&&id===calendarId)calendar.replaceChildren(errorPanel(error,renderCalendar));}
     };
     const renderList=()=>{
+      const focusedResource=list.contains(document.activeElement)?document.activeElement.dataset.resourceId:null;
       list.replaceChildren();const shown=state.availableOnly?state.items.filter(r=>r.can_book):state.items;listCount.textContent=`${shown.length}${state.offset!==null?'+':''} spaces`;
-      for(const resource of shown){const active=state.selected?.resource_id===resource.resource_id;const item=button('',()=>{state.selected=resource;renderList();renderCalendar();},`resource-card ${active?'selected':''}`);item.setAttribute('aria-pressed',String(active));item.append(el('span',{class:`resource-type-icon type-${resource.type_code.toLowerCase()}`},icon(TYPES[resource.type_code]?.[1]||'room')),el('span',{class:'resource-card-body'},el('strong',{},resource.resource_name),el('span',{class:'resource-location'},resource.location||'Campus'),el('span',{class:'resource-card-meta'},`${resource.capacity} capacity`,el('span',{class:`resource-access ${resource.can_book?'eligible':'restricted'}`},resource.can_book?'Eligible':resource.resource_status!=='ACTIVE'?label(resource.resource_status):'View only'))));list.append(item);}
+      for(const resource of shown){const active=state.selected?.resource_id===resource.resource_id;const item=button('',()=>{state.selected=resource;renderList();renderCalendar();},`resource-card ${active?'selected':''}`);item.dataset.resourceId=String(resource.resource_id);item.setAttribute('aria-pressed',String(active));item.append(el('span',{class:`resource-type-icon type-${resource.type_code.toLowerCase()}`},icon(TYPES[resource.type_code]?.[1]||'room')),el('span',{class:'resource-card-body'},el('strong',{},resource.resource_name),el('span',{class:'resource-location'},resource.location||'Campus'),el('span',{class:'resource-card-meta'},`${resource.capacity} capacity`,el('span',{class:`resource-access ${resource.can_book?'eligible':'restricted'}`},resource.can_book?'Eligible':resource.resource_status!=='ACTIVE'?label(resource.resource_status):'View only'))));list.append(item);}
       if(!shown.length)list.append(el('div',{class:'empty'},el('h3',{},'No matching spaces'),el('p',{},'Try another type, department or search term.')));
       if(state.offset!==null)list.append(button('Load more spaces',()=>load(true),'btn load-more'));
+      if(focusedResource)list.querySelector(`[data-resource-id="${focusedResource}"]`)?.focus({preventScroll:true});
     };
     const load=async(append=false)=>{
       const id=++loadId;if(!append)list.replaceChildren(el('div',{class:'loading'},'Finding campus spaces…'));

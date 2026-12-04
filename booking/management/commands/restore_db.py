@@ -11,6 +11,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connections
 
+from booking.audit_logging import logged_command
 from scripts.operational.backups import (
     decrypt_file,
     pg_arguments,
@@ -34,6 +35,7 @@ class Command(BaseCommand):
             help="SQLite only; also requires MAINTENANCE_MODE=true and stopped services.",
         )
 
+    @logged_command("restore_db")
     def handle(self, *args, **options):
         source = Path(options["backup"]).expanduser().resolve()
         if not source.is_file():

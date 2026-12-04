@@ -5,6 +5,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from booking.crypto import blind_index
+from booking.audit_logging import logged_command
 from booking.demo_catalogue import DEPARTMENT_NAMES, load_catalogue
 from booking.models import Department, Resource, User
 
@@ -12,6 +13,7 @@ from booking.models import Department, Resource, User
 class Command(BaseCommand):
     help = "Seed 40 synthetic resources and demo accounts into an empty development database."
 
+    @logged_command("seed_demo")
     def handle(self, *args, **options):
         if settings.APP_PRODUCTION:
             raise CommandError("Demo data is disabled in production.")
