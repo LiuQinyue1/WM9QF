@@ -5,6 +5,7 @@ import io
 import secrets
 import sqlite3
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 from cryptography import x509
@@ -28,7 +29,7 @@ class BackupFileTests(SimpleTestCase):
         self.addCleanup(directory.cleanup)
         self.folder = Path(directory.name)
         self.source = self.folder / "source.sqlite3"
-        with sqlite3.connect(self.source) as database:
+        with closing(sqlite3.connect(self.source)) as database, database:
             database.executescript(
                 "CREATE TABLE booking_user(id INTEGER PRIMARY KEY, note TEXT);"
                 "CREATE TABLE booking_booking(id INTEGER PRIMARY KEY);"
@@ -52,7 +53,7 @@ class BackupFileTests(SimpleTestCase):
         publish_backup(self.backup)
         self.assertNotIn(b"private-snapshot-text", self.backup.read_bytes())
         self.command("restore_db", str(self.backup), target=str(self.target))
-        with sqlite3.connect(self.target) as database:
+        with closing(sqlite3.connect(self.target)) as database:
             self.assertEqual(
                 database.execute("SELECT note FROM booking_user").fetchone()[0], "private-snapshot-text"
             )
@@ -103,7 +104,7 @@ class BackupFileTests(SimpleTestCase):
         self.assertEqual(self.target.read_bytes(), b"existing-target")
         with override_settings(MAINTENANCE_MODE=True):
             self.command("restore_db", str(self.backup), target=str(self.target), replace=True)
-        with sqlite3.connect(self.target) as database:
+        with closing(sqlite3.connect(self.target)) as database:
             self.assertEqual(database.execute("SELECT count(*) FROM booking_user").fetchone()[0], 1)
 
     def test_live_sqlite_sidecar_prevents_replacement(self):

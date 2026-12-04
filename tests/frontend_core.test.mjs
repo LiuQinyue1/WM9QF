@@ -3,12 +3,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const source = await readFile(new URL('../frontend/static/core.js', import.meta.url), 'utf8');
-const { ApiClient, ApiError, formatDate, formatTime, formatDateTime } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+// Associate the module's V8 coverage with its original source file.
+const moduleUrl = new URL('../frontend/static/core.js', import.meta.url);
+const source = await readFile(moduleUrl, 'utf8');
+const encoded = Buffer.from(source + '\n//# sourceURL=' + moduleUrl.href).toString('base64');
+const { ApiClient, ApiError, formatDate, formatTime, formatDateTime } = await import(`data:text/javascript;base64,${encoded}`);
 const reply = (data, status = 200, headers = {}) => new Response(JSON.stringify(status < 400 ? { data } : { error: data }), { status, headers });
 const client = (fetchImpl, options = {}) => Object.assign(new ApiClient({ fetchImpl, sleep: async () => {}, ...options }), { csrf: 'initial-token' });
 
-test('网络丢失及 503 重试使用完全相同的幂等键、版本和载荷', async () => {
+test('Network and 503 retries preserve the idempotency key, version and payload', async () => {
   const calls = [];
   const api = client(async (path, options) => {
     calls.push({ path, ...options });
@@ -29,7 +32,7 @@ test('网络丢失及 503 重试使用完全相同的幂等键、版本和载荷
   assert.equal(api.pending.size, 0);
 });
 
-test('重试耗尽后手动重试保留键；更改载荷使用独立键', async () => {
+test('Manual retries preserve the key and changed payloads use a new one', async () => {
   const keys = [];
   let connected = false;
   const api = client(async (_path, options) => {
@@ -45,7 +48,7 @@ test('重试耗尽后手动重试保留键；更改载荷使用独立键', async
   assert.notEqual(keys[1], keys[2]);
 });
 
-test('并行重复提交合并为一次 HTTP 写入', async () => {
+test('Concurrent duplicate submissions send one HTTP write', async () => {
   let release;
   let count = 0;
   const gate = new Promise((resolve) => { release = resolve; });
@@ -58,7 +61,7 @@ test('并行重复提交合并为一次 HTTP 写入', async () => {
   assert.equal(count, 1);
 });
 
-test('CSRF 拒绝后刷新 token，同时保持原幂等键', async () => {
+test('CSRF rejection refreshes the token and preserves the idempotency key', async () => {
   const writes = [];
   const api = client(async (path, options) => {
     if (path === '/api/auth/csrf') return reply({ csrf_token: 'new-token' });
@@ -71,7 +74,7 @@ test('CSRF 拒绝后刷新 token，同时保持原幂等键', async () => {
   assert.equal(writes[0].headers['Idempotency-Key'], writes[1].headers['Idempotency-Key']);
 });
 
-test('版本冲突不得自动重试或覆盖，错误触发新的用户复核', async () => {
+test('A version conflict requires user review before another submission', async () => {
   let requests = 0;
   const api = client(async () => { requests++; return reply({ code: 'STALE_VERSION', message: 'stale' }, 409); });
   await assert.rejects(api.write('/api/bookings/5', { method: 'PATCH', body: { version: 1 } }), (error) => error.code === 'STALE_VERSION' && !error.uncertain && error.message.includes('review'));
@@ -79,7 +82,7 @@ test('版本冲突不得自动重试或覆盖，错误触发新的用户复核',
   assert.equal(api.pending.size, 0);
 });
 
-test('登录不发送幂等键，登录返回的 CSRF 自动替换', async () => {
+test('Login replaces the CSRF token and omits the idempotency key', async () => {
   let options;
   const api = client(async (_path, request) => { options = request; return reply({ csrf_token: 'rotated-token', user: { user_id: 1 } }); });
   await api.write('/api/auth/login', { body: { identifier: 'student-cs', password: 'example' } });
@@ -87,7 +90,7 @@ test('登录不发送幂等键，登录返回的 CSRF 自动替换', async () =>
   assert.equal(api.csrf, 'rotated-token');
 });
 
-test('会话失效触发回调，但错误登录凭据不触发', async () => {
+test('Session expiry triggers the callback and invalid credentials leave it untouched', async () => {
   let unauthorized = 0;
   const api = client(async (path) => reply({ code: path.endsWith('login') ? 'INVALID_CREDENTIALS' : 'AUTH_REQUIRED', message: 'Sign in' }, 401));
   api.onUnauthorized = () => unauthorized++;
@@ -97,7 +100,7 @@ test('会话失效触发回调，但错误登录凭据不触发', async () => {
   assert.equal(unauthorized, 1);
 });
 
-test('旧会话的延迟 401 不会清空刚登录的新会话', async () => {
+test('A delayed 401 from the old session preserves the new session', async () => {
   let release;
   let unauthorized = 0;
   const api = client(() => new Promise((resolve) => { release = resolve; }));
@@ -110,7 +113,7 @@ test('旧会话的延迟 401 不会清空刚登录的新会话', async () => {
   assert.equal(api.csrf, 'new-session-token');
 });
 
-test('旧账号的写入不得在新会话下自动重试', async () => {
+test('Writes from an old account stop retrying after a session change', async () => {
   let requests = 0;
   const api = client(async () => { requests++; throw new TypeError('offline'); });
   api.sleep = async () => api.setSession('another-user-token');
@@ -119,7 +122,7 @@ test('旧账号的写入不得在新会话下自动重试', async () => {
   assert.equal(api.pending.size, 0);
 });
 
-test('GET 筛选编码与跨站地址限制', async () => {
+test('GET filters are encoded and cross-origin URLs are rejected', async () => {
   let path;
   const api = client(async (url) => { path = url; return reply({ items: [] }); });
   await api.get('/api/resources', { q: 'Room & Lab', offset: 0, empty: '', ignored: null });
@@ -127,7 +130,7 @@ test('GET 筛选编码与跨站地址限制', async () => {
   await assert.rejects(api.get('https://example.com/api/users'), /Invalid API address/);
 });
 
-test('时间显示固定 UTC，不随系统所在时区改变', () => {
+test('Date and time formatting stays in UTC across system time zones', () => {
   const seconds = Date.parse('2027-07-01T00:15:00Z') / 1000;
   assert.equal(formatDate(seconds), '1 Jul 2027');
   assert.equal(formatTime(seconds), '00:15');

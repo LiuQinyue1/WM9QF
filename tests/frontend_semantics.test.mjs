@@ -3,8 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const source = await readFile(new URL('../frontend/static/core.js', import.meta.url), 'utf8');
-const { el, field, input, button } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+// Associate the module's V8 coverage with its original source file.
+const moduleUrl = new URL('../frontend/static/core.js', import.meta.url);
+const source = await readFile(moduleUrl, 'utf8');
+const encoded = Buffer.from(source + '\n//# sourceURL=' + moduleUrl.href).toString('base64');
+const { el, field, input, button } = await import(`data:text/javascript;base64,${encoded}`);
 const elements = [];
 
 // 只模拟帮助函数所依赖的 DOM 接口；断言检查实际生成节点的标签关系和属性值。
@@ -42,7 +45,7 @@ globalThis.document = {
   getElementById: (id) => elements.find((node) => node.id === id) || null,
 };
 
-test('可见标签使用 for 与唯一控件 id 显式关联', () => {
+test('Visible labels link to unique control IDs', () => {
   const first = input('reason');
   const second = input('reason');
   const firstGroup = field('Booking reason', first);
@@ -55,7 +58,7 @@ test('可见标签使用 for 与唯一控件 id 显式关联', () => {
   assert.notEqual(first.id, second.id);
 });
 
-test('密码组 label 不包含 div 或额外的显示密码 button', () => {
+test('Password labels keep wrappers and visibility controls outside the label', () => {
   const password = input('password', '', 'password');
   const toggle = button('Show password', () => {});
   const group = field('Password', el('div', { class: 'password-wrap' }, password, toggle));
@@ -66,13 +69,13 @@ test('密码组 label 不包含 div 或额外的显示密码 button', () => {
   assert.equal(toggle.getAttribute('type'), 'button');
 });
 
-test('已有 id 保留；隐藏控件不能成为字段的标签目标', () => {
+test('Existing IDs are preserved and label targets stay visible', () => {
   const named = input('email', '', 'email', { id: 'account-email' });
   assert.equal(field('Email', named).children[0].getAttribute('for'), 'account-email');
   assert.throws(() => field('Internal data', input('token', '', 'hidden')), /labelable control/);
 });
 
-test('ARIA 布尔状态保留合法字符串；HTML 布尔属性不混用', () => {
+test('ARIA states use strings and HTML boolean attributes keep native values', () => {
   const node = el('button', { 'aria-expanded': false, 'aria-hidden': true, disabled: false });
   assert.equal(node.getAttribute('aria-expanded'), 'false');
   assert.equal(node.getAttribute('aria-hidden'), 'true');
@@ -81,7 +84,7 @@ test('ARIA 布尔状态保留合法字符串；HTML 布尔属性不混用', () =
   assert.equal(hidden.hidden, true);
 });
 
-test('业务字符串只生成文本节点，不产生嵌套交互内容或脚本', () => {
+test('Business text creates only text nodes', () => {
   const malicious = '<button onclick="alert(1)">unexpected</button>';
   const element = el('p', {}, malicious);
   assert.equal(element.children.length, 1);
@@ -90,7 +93,7 @@ test('业务字符串只生成文本节点，不产生嵌套交互内容或脚�
   assert.throws(() => el('div', { innerHTML: malicious }), /Unsafe/);
 });
 
-test('页面入口声明英文、UTF-8、标题与可缩放视口', async () => {
+test('The entry page specifies English, UTF-8, a title and a scalable viewport', async () => {
   const html = await readFile(new URL('../frontend/index.html', import.meta.url), 'utf8');
   assert.match(html, /^<!doctype html>/i);
   assert.match(html, /<html\s+lang="en">/i);

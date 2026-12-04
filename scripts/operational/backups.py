@@ -9,6 +9,7 @@ import sqlite3
 import struct
 import subprocess
 import tempfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -60,9 +61,10 @@ def snapshot_database(destination):
         source = Path(config["NAME"])
         if not source.is_file():
             raise CommandError("The source database does not exist.")
+        uri = f"{source.resolve().as_uri()}?mode=ro"
         with (
-            sqlite3.connect(f"file:{source.as_posix()}?mode=ro", uri=True) as original,
-            sqlite3.connect(destination) as snapshot,
+            closing(sqlite3.connect(uri, uri=True)) as original,
+            closing(sqlite3.connect(destination)) as snapshot,
         ):
             original.backup(snapshot, pages=256, sleep=0.01)
             if snapshot.execute("PRAGMA quick_check").fetchone()[0] != "ok":
@@ -168,7 +170,8 @@ def decrypt_file(source, destination):
 def validate_snapshot(path, vendor):
     if vendor == "sqlite":
         try:
-            with sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True) as database:
+            uri = f"{path.resolve().as_uri()}?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True)) as database:
                 if (
                     database.execute("PRAGMA quick_check").fetchone()[0] != "ok"
                     or database.execute("PRAGMA foreign_key_check").fetchone()

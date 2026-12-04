@@ -84,12 +84,12 @@ deploy/                    PostgreSQL + Redis + Gunicorn + Caddy 配置
 ```powershell
 .\.venv\Scripts\python.exe manage.py check
 .\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
-.\.venv\Scripts\python.exe manage.py test tests
+.\.venv\Scripts\python.exe -B run_tests.py
 ```
 
-前端新增的页面托管／会话流程测试可单独执行 `python manage.py test tests.test_frontend`。若电脑已有 Node.js，还可运行 `node --test tests/frontend_core.test.mjs` 验证 API 客户端的重试、CSRF、幂等和 UTC 格式化；Node.js 只用于该项开发测试，不是运行网站的依赖。
+`run_tests.py` 统一执行 `tests/` 下的自动化测试，按功能区域输出英文结果，并汇总通过、失败和跳过的数量。安装 `requirements-dev.txt` 后，脚本会显示 Python 语句和分支覆盖率。JavaScript 覆盖率使用 Node.js 22.5 或更新版本的内置工具，日志会注明这次测试加载了多少个前端脚本。
 
-SQLite 会明确跳过需要 PostgreSQL 的并发测试。配置 `DATABASE_URL` 与 `REDIS_URL` 后再运行同一测试命令，测试账号需要创建测试数据库的权限。测试数据库使用 `test_` 前缀，禁止连接真实生产数据执行测试。
+并发测试使用 PostgreSQL 和 Redis。脚本会自动启动并清理 `.venv/test-services` 中已准备的便携服务。也可以通过 `DATABASE_URL` 和 `REDIS_URL` 指定专用测试服务。PostgreSQL 测试账号需要创建测试数据库的权限。使用 SQLite 时，需要 PostgreSQL 的用例会跳过。
 
 额外的 HTTPS 验收与格式检查先安装 `requirements-dev.txt`，再执行 `python scripts/verify_https.py`、`python -m ruff check .` 和 `python -m ruff format --check .`。
 
