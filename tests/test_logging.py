@@ -1,18 +1,20 @@
 """日志内容边界、请求关联及真实多进程轮转测试；不读取业务数据库。"""
 
 import asyncio
-import json
+import errno
 import io
+import json
 import logging
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -261,13 +263,13 @@ class RequestLoggingTests(SimpleTestCase):
 
     @skipUnless(os.environ.get("CAMPUS_TEST_ASGI") == "1", "Set CAMPUS_TEST_ASGI=1 in an environment supporting asyncio local sockets")
     async def test_real_asgi_requests_preserve_isolation_and_reset_context(self):
-        client = AsyncClient(headers={"host": "localhost"})
-        with captured_events() as events:
+        client = AsyncClient()
+        with self.settings(ALLOWED_HOSTS=["testserver"]), captured_events() as events:
             responses = await asyncio.wait_for(asyncio.gather(
                 client.get("/api/public-config?private=SecretAsyncOne"),
                 client.get("/api/public-config?private=SecretAsyncTwo"),
             ), timeout=8)
-        self.assertTrue(all(response.status_code == 200 for response in responses))
+        self.assertEqual([response.status_code for response in responses], [200, 200])
         identifiers = {response.headers["X-Request-ID"] for response in responses}
         self.assertEqual(len(identifiers), 2)
         requests = access_events(events)
@@ -387,13 +389,32 @@ handler.close()
         handler = self.make_handler()
         outside = self.folder / "outside-original.txt"
         outside.write_bytes(b"Unchanged outside marker")
+        link_metadata = nullcontext()
         try:
             handler.lock_filename.symlink_to(outside)
         except OSError as error:
-            self.skipTest(f"OS does not permit creation of test symlinks: {type(error).__name__}")
+            unavailable = {errno.EACCES, errno.EPERM, errno.ENOSYS, errno.ENOTSUP}
+            if getattr(error, "winerror", None) != 1314 and error.errno not in unavailable:
+                raise
+            # On hosts without symlink permission, supply the metadata returned by lstat for a link.
+            original_lstat = Path.lstat
+
+            def lstat(path):
+                if path == handler.lock_filename:
+                    return SimpleNamespace(st_mode=stat.S_IFLNK)
+                return original_lstat(path)
+
+            link_metadata = patch.object(Path, "lstat", autospec=True, side_effect=lstat)
+
         output = io.StringIO()
-        with patch("booking.observability.sys.stderr", output), patch("booking.observability._fallback_at", None):
+        with (
+            link_metadata,
+            patch("booking.observability.os.open", wraps=os.open) as open_file,
+            patch("booking.observability.sys.stderr", output),
+            patch("booking.observability._fallback_at", None),
+        ):
             handler.handle(logging.LogRecord("rotation", logging.INFO, __file__, 1, "RejectedRecord", (), None))
+        open_file.assert_not_called()
         self.assertEqual(outside.read_bytes(), b"Unchanged outside marker")
         self.assertFalse(handler.filename.exists())
         self.assertIn("logging.write_failed", output.getvalue())

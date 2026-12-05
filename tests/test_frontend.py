@@ -93,7 +93,7 @@ class FrontendSessionFlowTests(Fixtures, TestCase):
     def test_same_origin_login_booking_checkin_checkout_history_and_logout(self):
         page = self.api.native.get("/")
         self.assertEqual(page.status_code, 200)
-        page.close()
+        self.assertIn(b"<html", response_bytes(page))
         login = self.result(self.api.login(self.student))
         self.assertEqual(login["user"]["user_id"], self.student.pk)
         self.assertTrue(login["csrf_token"])
@@ -138,7 +138,8 @@ class FrontendSessionFlowTests(Fixtures, TestCase):
 
     def test_html_entry_does_not_weaken_api_csrf_or_privacy(self):
         page = self.api.native.get("/")
-        page.close()
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"<html", response_bytes(page))
         self.result(self.api.login(self.student))
         response = self.api.request("POST", "/api/bookings", self.payload(), csrf=False)
         self.assertEqual(response.status_code, 403)

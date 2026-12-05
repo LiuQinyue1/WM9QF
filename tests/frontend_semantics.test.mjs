@@ -3,9 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import { el, field, input, button } from '../frontend/static/core.js';
 
-const source = await readFile(new URL('../frontend/static/core.js', import.meta.url), 'utf8');
-const { el, field, input, button } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 const elements = [];
 
 // 只模拟帮助函数所依赖的 DOM 接口；断言检查实际生成节点的标签关系和属性值。

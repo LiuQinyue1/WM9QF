@@ -11,6 +11,7 @@ data/
 *.pem
 *.p12
 .coverage
+/test-reports/
 .pytest_cache/
 .ruff_cache/
 logs/

@@ -90,6 +90,15 @@ deploy/                    PostgreSQL + Redis + Gunicorn + Caddy 配置
 
 ## 测试、部署与迁移
 
+在项目根目录运行一键测试。覆盖率采集使用 Python 开发依赖和 Node.js 24 自带的测试运行器。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe run_tests.py
+```
+
+每次运行会在 `test-reports/` 下新建一个带时间戳的目录，保存 `report.md`、测试日志和两份覆盖率明细。脚本会优先从所用虚拟环境的 `test-services` 目录查找 PostgreSQL 和 Redis，也可以通过 `--services-dir` 指定便携版工具目录。找到工具时使用临时服务，否则使用临时 SQLite，并在报告中列出跳过项。
+
 ```powershell
 .\.venv\Scripts\python.exe manage.py check
 .\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run

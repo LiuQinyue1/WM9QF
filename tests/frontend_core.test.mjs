@@ -1,10 +1,7 @@
 // node --test tests/frontend_core.test.mjs；无需安装 npm 依赖。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-
-const source = await readFile(new URL('../frontend/static/core.js', import.meta.url), 'utf8');
-const { ApiClient, ApiError, formatDate, formatTime, formatDateTime } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+import { ApiClient, ApiError, formatDate, formatTime, formatDateTime } from '../frontend/static/core.js';
 const reply = (data, status = 200, headers = {}) => new Response(JSON.stringify(status < 400 ? { data } : { error: data }), { status, headers });
 const client = (fetchImpl, options = {}) => Object.assign(new ApiClient({ fetchImpl, sleep: async () => {}, ...options }), { csrf: 'initial-token' });
 

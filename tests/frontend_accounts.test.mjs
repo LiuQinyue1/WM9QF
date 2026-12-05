@@ -1,69 +1,12 @@
 // 执行实际页面事件，验证提交载荷、权限提示和 Unicode 密码长度；不替代浏览器验收。
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import { el } from '../frontend/static/core.js';
+import { renderAccount, openBooking, renderBookings } from '../frontend/static/bookings.js';
+import { renderAdmin } from '../frontend/static/admin.js';
+import { fieldControl as get, findButton, installDOM } from './coverage_reporting/frontend_dom_fixture.mjs';
 
-const nodes = [];
-class Element {
-  constructor(tag) { this.tagName = tag.toUpperCase(); this.nodeType = 1; this.attributes = {}; this.children = []; this.dataset = {}; this.events = {}; this.disabled = false; nodes.push(this); }
-  setAttribute(name, value) { this.attributes[name.toLowerCase()] = String(value); }
-  getAttribute(name) { return this.attributes[name.toLowerCase()] ?? null; }
-  set id(value) { this.setAttribute('id', value); }
-  get id() { return this.getAttribute('id') || ''; }
-  set className(value) { this.setAttribute('class', value); }
-  get className() { return this.getAttribute('class') || ''; }
-  set type(value) { this.setAttribute('type', value); }
-  get type() { return this.getAttribute('type') || ''; }
-  set value(value) { this.storedValue = String(value); }
-  get value() {
-    if (this.tagName === 'SELECT' && !this.children.some(option => option.value === this.storedValue)) return '';
-    return this.storedValue ?? '';
-  }
-  get isConnected() { return this.isRoot || Boolean(this.parentNode?.isConnected); }
-  get textContent() { return this.children.map(child => child.textContent).join(''); }
-  set textContent(value) { this.replaceChildren({nodeType: 3, textContent: String(value)}); }
-  addEventListener(name, fn) { (this.events[name] ||= []).push(fn); }
-  async emit(name) { for (const fn of this.events[name] || []) await fn({preventDefault() {}}); }
-  append(...children) { for (const child of children) { child.parentNode = this; this.children.push(child); } }
-  prepend(...children) { for (const child of children) child.parentNode = this; this.children.unshift(...children); }
-  replaceChildren(...children) { for (const child of this.children) child.parentNode = null; this.children = []; this.append(...children); }
-  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(child => child !== this); this.parentNode = null; }
-  matches(selector) {
-    return selector.split(',').some(part => {
-      const selector = part.trim();
-      if (selector.startsWith('input:not(')) return this.tagName === 'INPUT' && this.type !== 'hidden';
-      if (selector.startsWith('#')) return this.id === selector.slice(1);
-      const match = selector.match(/^([a-z][a-z0-9]*)?(?:\[([\w-]+)(?:="([^"]*)")?\])?$/i);
-      return Boolean(match && (!match[1] || this.tagName === match[1].toUpperCase()) && (!match[2] || (match[3] == null ? this.getAttribute(match[2]) !== null : this.getAttribute(match[2]) === match[3])));
-    });
-  }
-  querySelectorAll(selector) {
-    return this.children.flatMap(child => child.nodeType === 1 ? [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)] : []);
-  }
-  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
-  get elements() { return {namedItem: name => this.querySelector(`[name="${name}"]`)}; }
-  focus() { document.activeElement = this; }
-}
-globalThis.document = {
-  createElement: tag => new Element(tag),
-  createTextNode: text => ({nodeType: 3, textContent: text}),
-  getElementById: id => nodes.find(node => node.id === id && node.isConnected) || null,
-};
-document.body = new Element('body');
-document.body.isRoot = true;
-globalThis.FormData = class {
-  constructor(form) { this.controls = form.querySelectorAll('input, select, textarea').filter(control => !control.disabled && (control.type !== 'checkbox' || control.checked)); }
-  get(name) { return this.controls.find(control => control.getAttribute('name') === name)?.value ?? null; }
-  getAll(name) { return this.controls.filter(control => control.getAttribute('name') === name).map(control => control.value); }
-};
-const moduleURL = source => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
-const coreURL = moduleURL(await readFile(new URL('../frontend/static/core.js', import.meta.url), 'utf8'));
-const loadModule = async file => import(moduleURL((await readFile(new URL(`../frontend/static/${file}`, import.meta.url), 'utf8')).replace("from './core.js'", `from '${coreURL}'`)));
-const {el} = await import(coreURL);
-const {renderAccount, openBooking, renderBookings} = await loadModule('bookings.js');
-const {renderAdmin} = await loadModule('admin.js');
-const get = (root, name) => root.querySelector(`[name="${name}"]`);
-const findButton = (root, text) => root.querySelectorAll('button').find(button => button.textContent === text);
+installDOM({ after });
 const student = {user_id: 1, school_id: 'u5839963', user_name: 'Example Student', email_address: 'u5839963@warwick.ac.uk', role: 'STUDENT', department_id: 1, programme_id: 11, programme_name: 'Computer Science BSc', is_active: true, must_change_password: true};
 
 function application(user = student, records = {}) {
