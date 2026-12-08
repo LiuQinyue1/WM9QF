@@ -1,51 +1,51 @@
-# 前端验证记录
+# Frontend Validation Record
 
-最新的改密弹窗与全前端静态审查见 [本轮检查报告](FRONTEND_AUDIT_2026-12.md)。本轮 44 项前端单元测试、21 项 Django 前端／账号测试通过；Edge 启动及 Nu 工具下载受环境限制，未完成真实浏览器或官方校验。下文的 33 项前端与 187 项后端总数属于此前业务规则版本的验证记录。
+For the latest password-change modal and full frontend static review, see the [Current Audit Report](FRONTEND_AUDIT_2026-12.md). In this round, 44 frontend unit tests and 21 Django frontend/account tests passed; due to environment limitations affecting Edge startup and Nu tool downloads, real-browser testing and official validation were not completed. The totals of 33 frontend tests and 187 backend tests mentioned below belong to the validation record from an earlier version of the business rules.
 
-本记录针对 CampusBooking V2 的前端与托管改动，验证日期为本次交付日期。界面为英文，业务时间固定 UTC。
+This record covers the frontend and hosting changes for CampusBooking V2, validated on the current delivery date. The interface is in English, and business time is fixed to UTC.
 
-## 已实际执行
+## Executed Checks
 
-| 检查 | 结果 |
+| Check | Result |
 | --- | --- |
-| Django `manage.py check` | 通过 |
-| `manage.py test tests.test_frontend` | 7 项通过 |
-| `node --check`：app.js、core.js、admin.js、bookings.js | 通过 |
-| 四个 `tests/frontend_*.test.mjs` 文件 | 33 项通过 |
-| 完整 Django 测试集 | 187 项：181 通过，6 项 PostgreSQL 专用测试跳过，无失败 |
-| `makemigrations --check --dry-run` | 无遗漏模型变更 |
-| 已有演示数据库升级、`startup_check` | 通过；16 个原账号密码、40 个资源保留，7 个专业、21 门课程、7 个演示学生专业关联 |
-| CSV 示例 `--dry-run` | 2 行通过；没有创建账号或凭证文件 |
-| 静态 HTML 结构检查 | 英文语言声明、UTF-8、标题、可缩放视口、无重复 ID、无内联事件等窄范围检查通过 |
+| Django `manage.py check` | Passed |
+| `manage.py test tests.test_frontend` | 7 passed |
+| `node --check`: `app.js`, `core.js`, `admin.js`, `bookings.js` | Passed |
+| Four `tests/frontend_*.test.mjs` files | 33 passed |
+| Full Django test suite | 187 total: 181 passed, 6 PostgreSQL-specific tests skipped, 0 failed |
+| `makemigrations --check --dry-run` | No missing model changes |
+| Existing demo database upgrade & `startup_check` | Passed; 16 original account passwords and 40 resources preserved; 7 programmes, 21 courses, and 7 demo student programme assignments added |
+| CSV sample `--dry-run` | 2 rows passed; no accounts or credential files created |
+| Static HTML structure check | Passed narrow-scope checks including English language declaration, UTF-8, title, zoomable viewport, no duplicate IDs, and no inline events |
 
-7 项 Django 测试覆盖首页与五个静态文件、正确 MIME 类型、静态文件白名单和路径越界、HTML/API 的 CSP 区别、HEAD/方法限制、真实会话下登录—预约—签到—签退—历史—退出，以及 CSRF 与普通用户管理接口限制。
+The 7 Django tests cover the homepage and five static files, correct MIME types, static file allowlisting and path traversal prevention, CSP differences between HTML and API routes, HEAD/HTTP method restrictions, end-to-end login–book–check-in–check-out–history–logout flows under real sessions, as well as CSRF protection and admin endpoint restrictions for regular users.
 
-33 项 JavaScript 测试覆盖网络失败和 503 重试保留幂等键与载荷、模糊失败后的原样重试、双击合并、CSRF 轮换、版本冲突不强行覆盖、登录/会话处理、旧会话响应隔离、请求地址限制、UTC 格式化、显式表单标签和唯一 ID、密码组合法结构、ARIA 布尔值、文本安全及入口元数据；新增当天日历状态与时钟刷新、强制改密流程、专业选择、课程多对多关联、当天仅改理由和签退开放时间等交互验证。
+The 33 JavaScript tests cover network failures and 503 retries preserving idempotency keys and payloads, verbatim retries after ambiguous failures, double-click deduplication, CSRF token rotation, refusing to force-overwrite on version conflicts, login/session handling, stale-session response isolation, request URL restrictions, UTC formatting, explicit form labels and unique IDs, valid password rule structures, ARIA boolean attributes, text escaping safety, and entry metadata. Additional interactive validations were added for same-day calendar states and clock refreshes, forced password-change flows, programme selection, many-to-many course associations, same-day reason-only edits, and check-out availability windows.
 
-完整套件中的 6 项跳过需要 PostgreSQL。原有备份测试暴露的 Windows 路径与文件句柄问题已修复：SQLite 文件 URI 正确转义 `#` 和空格，连接明确关闭，Windows 使用不会覆盖已有目标的原子重命名发布备份。10 项备份专项测试通过。
+The 6 skipped tests in the full suite require PostgreSQL. Windows path and file-handle issues exposed by legacy backup tests have been resolved: SQLite file URIs now properly escape `#` and spaces, database connections are explicitly closed, and Windows uses atomic renames that do not overwrite existing targets when publishing backups. All 10 dedicated backup tests passed.
 
-新增后端测试验证跨专业课程访问及直接提交 ID 的拒绝、共享课程、未分配专业、账号专业与院系一致性、旧密码验证、8–32 字符边界、旧会话失效、CSV 原子回滚与重复账号、当天取消截止及签退前 30 分钟边界。升级前已备份演示数据库；升级后 SQLite 完整性检查和两条预约冲突触发器检查通过。
+New backend tests validate rejection of cross-programme course access and direct ID submissions, shared courses, unassigned programmes, consistency between account programmes and departments, old password verification, 8–32 character length boundaries, invalidation of old sessions, atomic CSV rollback and duplicate account handling, same-day cancellation cutoffs, and the 30-minute-before-end check-out boundary. The demo database was backed up prior to the upgrade; post-upgrade SQLite integrity checks and both booking-conflict triggers passed.
 
-## W3C 与可访问性实现
+## W3C & Accessibility Implementation
 
-- 使用 HTML5 文档、语义化 main/nav/header/footer、原生表单控件及原生 dialog；不使用废弃展示标签。
-- 表单可见标签通过 `label for` 与唯一 `id` 关联；密码显示按钮与标签分离。
-- 表格提供 caption、列标题 `scope="col"`，可滚动区域具有名称且可键盘聚焦。
-- 图标按钮有可访问名称；装饰 SVG 使用 `aria-hidden="true"`；ARIA 布尔值使用明确字符串。
-- 提供跳到正文链接，避免其与 hash 页面路由冲突；弹窗使用原生焦点约束，关闭后恢复焦点，错误提示使用 alert 并接收焦点。
-- 状态同时提供文本和颜色。日历提供完整可访问名称、至少 24px 高的时段按钮、可滚动区域和独立大按钮表单入口。
-- 加深正文与次要文字、状态文字和焦点轮廓；尊重系统减少动画偏好，保留缩放与响应式布局。
-- CSS 与 JavaScript 分离，页面 CSP 不允许内联脚本、内联样式、eval 或跨站接口请求。
+- Uses an HTML5 doctype, semantic `main`/`nav`/`header`/`footer` elements, native form controls, and native `<dialog>` elements; avoids deprecated presentational tags.
+- Visible form labels are explicitly linked via `label for` and unique `id` attributes; show-password buttons are separated from labels.
+- Tables include a `<caption>` and column headers with `scope="col"`; scrollable regions have accessible names and can receive keyboard focus.
+- Icon buttons have accessible names; decorative SVGs use `aria-hidden="true"`; ARIA boolean attributes use explicit string values.
+- Includes a skip-to-main-content link configured to avoid conflicting with hash-based page routing; modals use native focus trapping and restore focus upon closing; error alerts use `role="alert"` and receive focus.
+- Status indicators convey information using both text and colour. The calendar provides complete accessible names, time-slot buttons at least 24px tall, scrollable containers, and a standalone large-button form entry point.
+- Darkened body text, secondary text, status text, and focus outlines for better contrast; respects system reduced-motion preferences while preserving zoom and responsive layouts.
+- CSS and JavaScript are separated, and the page CSP disallows inline scripts, inline styles, `eval`, and cross-origin API requests.
 
-参考：[W3C 表单标签](https://www.w3.org/WAI/tutorials/forms/labels/)、[ARIA 模态弹窗模式](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)、[WCAG 2.2](https://www.w3.org/TR/WCAG22/)。
+References: [W3C Form Labels](https://www.w3.org/WAI/tutorials/forms/labels/), [ARIA Modal Dialog Pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/), [WCAG 2.2](https://www.w3.org/TR/WCAG22/).
 
-## 尚未验证
+## Not Yet Verified
 
-本次完成了 Django 真实请求链和 JavaScript 自动化交互测试；未完成浏览器逐项点击、桌面/手机截图、真实屏幕阅读器、跨浏览器、实际 HTTPS 信任链，以及 W3C Nu/CSS 官方在线校验。
+This round completed real Django request-chain tests and automated JavaScript interaction tests; manual click-through testing in a real browser, desktop/mobile screenshots, real screen reader testing, cross-browser testing, real HTTPS trust-chain verification, and official online W3C Nu/CSS validation have not been performed.
 
-上述实现与自动测试是明确范围内的质量检查，不能表述为“完整通过 W3C/WCAG 认证”。交付后可在实际运行环境补做官方校验、键盘和屏幕阅读器检查，并修复发现的问题。
+The implementations and automated tests above represent scoped quality checks and must not be described as "full W3C/WCAG certification." After delivery, official validation as well as keyboard and screen reader checks can be completed in the actual runtime environment, and any discovered issues fixed accordingly.
 
-## 本机复现
+## Local Reproduction
 
 ```powershell
 .\.venv\Scripts\python.exe manage.py check
@@ -54,4 +54,4 @@ node --test tests/frontend_core.test.mjs tests/frontend_semantics.test.mjs tests
 .\.venv\Scripts\python.exe manage.py runhttps
 ```
 
-Node 仅用于开发测试；用户运行前端不需要安装 Node。打开 `https://localhost:8443/`，使用现有账号。合并包不含数据库、密钥、证书或虚拟环境。运行及合并细节见 [FRONTEND.md](FRONTEND.md)。
+Node is required only for development testing; end users do not need Node installed to run the frontend. Open `https://localhost:8443/` and sign in with an existing account. The merged package does not include a database, secret keys, certificates, or a virtual environment. For setup and merge details, see [FRONTEND.md](FRONTEND.md).

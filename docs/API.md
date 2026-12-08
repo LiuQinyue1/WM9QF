@@ -1,18 +1,18 @@
-# API 对接说明
+# API Integration Guide
 
-接口无尾斜杠，JSON 使用 UTF-8，所有时间为 UTC Unix 整数秒。接口不允许浏览器跨站写入；前端与 API 必须同源。本项目已由 Django 在 `/` 提供英文前端、在 `/assets/` 提供白名单静态文件，页面通过 `/api/` 接入下述接口。使用反向代理时，保留这三个路径的同源关系。本项目不使用 Django Admin HTML 页面，管理界面通过 JSON API 完成。运行、页面和合并说明见 [FRONTEND.md](FRONTEND.md)。
+Endpoints do not use trailing slashes, JSON uses UTF-8 encoding, and all timestamps are UTC Unix integer seconds. Cross-origin write requests from browsers are disallowed; the frontend and API must share the same origin. In this project, Django serves the English frontend at `/` and allowlisted static files at `/assets/`, while pages connect to the endpoints below via `/api/`. When using a reverse proxy, preserve the same-origin relationship across these three paths. This project does not use Django Admin HTML pages; all administrative interfaces are implemented via the JSON API. For runtime, page, and merge instructions, see [FRONTEND.md](FRONTEND.md).
 
-## 请求和响应约定
+## Request and Response Conventions
 
-成功：`{"data": ...}`；失败：`{"error":{"code":"...","message":"..."}}`。列表返回 `data.items` 与 `data.next_offset`，默认 50 条，最多 100 条；继续请求时带 `offset=next_offset`。空查询返回空列表。
+Success: `{"data": ...}`; failure: `{"error":{"code":"...","message":"..."}}`. List endpoints return `data.items` and `data.next_offset` (default limit: 50, maximum: 100); pass `offset=next_offset` to fetch subsequent pages. Empty queries return an empty list.
 
-所有业务写操作必须带 `Content-Type: application/json`、会话 cookie、`X-CSRF-Token` 和 `Idempotency-Key`。登录、退出、本人改密不要求幂等键，但要求 CSRF。幂等键为 8–128 个可见 ASCII 字符，推荐 UUID；同一用户的新操作必须换新键。同一键、同一路径和相同有效载荷重试返回原结果，并带 `Idempotency-Replayed: true`；换载荷返回 409。JSON 字段顺序不影响相同请求的判断，字符串大小写与空格保留其含义。
+All business write operations must include `Content-Type: application/json`, the session cookie, `X-CSRF-Token`, and `Idempotency-Key`. Sign-in, sign-out, and self password-change endpoints do not require an idempotency key, though they still require a CSRF token. An idempotency key must be 8–128 visible ASCII characters (UUIDs are recommended); each new operation by the same user must use a fresh key. Retrying with the same key, path, and identical payload returns the original response along with the header `Idempotency-Replayed: true`; sending a different payload with the same key returns `409`. JSON key ordering does not affect payload equality checks, whereas string casing and whitespace are preserved as significant.
 
-更新已有记录需要 `version`。客户端用读取到的版本提交；过期版本返回 `409 STALE_VERSION`，应重新读取并由用户处理冲突，不能自动覆盖。幂等重试使用原载荷和原版本，不改成新的版本。幂等回执保留期及清理见 OPERATIONS.md；超过保留期不得把旧键当作永久唯一标识。
+Updating an existing record requires `version`. The client must submit the version it read; submitting a stale version returns `409 STALE_VERSION`, in which case the client should re-fetch the record and let the user resolve the conflict rather than automatically overwriting it. Idempotent retries must reuse the original payload and original version rather than updating to a newer version. For idempotency receipt retention periods and cleanup, see `OPERATIONS.md`; do not treat old keys as permanent unique identifiers beyond the retention window.
 
-## 典型流程
+## Typical Flow
 
-以下浏览器 JavaScript 仅展示接口调用，没有生成界面。先在前端同源页面执行：
+The browser JavaScript below demonstrates API calls only and does not render any UI. Run this on a same-origin frontend page:
 
 ```javascript
 let csrf = (await (await fetch('/api/auth/csrf', {
@@ -26,7 +26,7 @@ const login = await fetch('/api/auth/login', {
 });
 const session = await login.json();
 if (!login.ok) throw new Error(session.error.message);
-csrf = session.data.csrf_token; // 登录会轮换会话与 CSRF，必须更新。
+csrf = session.data.csrf_token; // Sign-in rotates the session and CSRF token; must update.
 
 const createKey = crypto.randomUUID();
 const tomorrow = new Date();
@@ -46,116 +46,116 @@ const response = await fetch('/api/bookings', {
 });
 const result = await response.json();
 if (!response.ok) throw new Error(result.error.message);
-// 保留 result.data.booking_id 和 version；网络失败时重试原 createKey/payload。
+// Retain result.data.booking_id and version; retry with the original createKey/payload on network failure.
 ```
 
-资源 ID 需从 `/api/resources` 获取；示例 `1` 仅对应空库演示初始化。`crypto.randomUUID()` 需要安全上下文，使用 HTTPS。
+Resource IDs must be fetched from `/api/resources`; the sample ID `1` applies only to an empty database initialised with demo data. `crypto.randomUUID()` requires a secure context—use HTTPS.
 
-## 路由
+## Routes
 
-| 方法与地址 | 权限／用途 |
+| Method & Path | Permissions / Purpose |
 | --- | --- |
-| GET `/api/health` | 基础数据库连通检查，不返回版本或密钥 |
-| GET `/api/public-config` | UTC、网格、窗口等公开常量 |
-| GET `/api/auth/csrf` | 建立会话并获得 CSRF token |
-| POST `/api/auth/login` | `{identifier,password}`；identifier 为学校编号或邮箱 |
-| GET `/api/auth/me` | 当前账户、当前 CSRF token、停权时间 |
-| POST `/api/auth/logout` | 退出当前会话 |
-| POST `/api/auth/change-password` | 本人提交 `{current_password,new_password,confirm_password}`；成功后重新登录 |
-| GET `/api/catalog` | 院系、角色、资源类型及当前可见专业 `programmes` |
-| GET `/api/resources[/{id}]` | 登录用户查看资源，学生看不到课堂资源 |
-| POST/PATCH/DELETE `/api/resources[/{id}]` | 管理员创建／更新／删除；有历史引用不可硬删 |
-| GET `/api/bookings[/{id}]` | 本人详情／列表，管理员可查全部 |
-| POST `/api/bookings` | 本人普通预约、特批申请或接手 |
-| PATCH `/api/bookings/{id}` | 修改可编辑的未来预约 |
-| DELETE `/api/bookings/{id}` | 与 cancel 操作相同 |
-| POST `/api/bookings/{id}/cancel` | `{version}`；仅 UTC 使用日期之前可取消，当天拒绝，不再送审 |
-| POST `/api/bookings/{id}/check-in` | `{version,card_id}`；仅责任人，服务器时间判定 |
-| POST `/api/bookings/{id}/check-out` | `{version}`；已签到责任人，从 `max(start_at,end_at−1800)` 开放 |
-| GET `/api/approvals` | 管理员待审批列表 |
-| POST `/api/bookings/{id}/decision` | 管理员 `{version,decision,reason}`，decision 为 APPROVE / REJECT |
-| GET `/api/no-shows` | 本人缺席记录；管理员全部 |
-| POST `/api/no-shows/{id}/revoke` | 管理员 `{reason}`；撤销误记缺席，重复请求幂等，不恢复旧预约 |
-| GET `/api/notifications` | 仅本人站内通知 |
-| POST `/api/notifications/{id}/read` | `{version}` 标记本人通知已读 |
-| POST `/api/evidence` | 上传本人证据附件，返回 evidence_id |
-| GET `/api/evidence/{id}` | 仅附件本人或管理员下载，禁止内联执行 |
-| GET/POST/PATCH/DELETE `/api/users[/{id}]` | 管理员账户 CRUD；不得删自己或移除最后一个有效管理员 |
-| GET/POST/PATCH/DELETE `/api/courses[/{id}]` | 学生读本人专业课程，教师按专业／院系读取，管理员读写全部 |
-| GET `/api/calendar` | 资源占用及可接手时段，其他人的原因／身份不公开 |
-| GET `/api/analytics` | 管理员用户／资源总数、预约次数、低使用资源、小时高峰及每日统计 |
-| GET `/api/audit` | 管理员分页审计日志 |
-| 任意 `/api/course-sessions[/{id}]` | 410，课表占用已移除 |
+| GET `/api/health` | Basic database connectivity check; does not expose version info or secrets |
+| GET `/api/public-config` | Public constants including UTC settings, grid intervals, and windows |
+| GET `/api/auth/csrf` | Initialises a session and retrieves a CSRF token |
+| POST `/api/auth/login` | `{identifier,password}`; `identifier` is a university ID or email address |
+| GET `/api/auth/me` | Current account details, active CSRF token, and suspension timestamp |
+| POST `/api/auth/logout` | Signs out of the current session |
+| POST `/api/auth/change-password` | Self-service password change `{current_password,new_password,confirm_password}`; requires re-authentication on success |
+| GET `/api/catalog` | Departments, roles, resource types, and currently visible `programmes` |
+| GET `/api/resources[/{id}]` | Signed-in users view resources; students cannot see teaching-only resources |
+| POST/PATCH/DELETE `/api/resources[/{id}]` | Admin create/update/delete; resources with historical references cannot be hard-deleted |
+| GET `/api/bookings[/{id}]` | User's own booking details/list; admins can query all bookings |
+| POST `/api/bookings` | User's own standard booking, special override request, or slot takeover |
+| PATCH `/api/bookings/{id}` | Edit an editable upcoming booking |
+| DELETE `/api/bookings/{id}` | Equivalent to the cancel action |
+| POST `/api/bookings/{id}/cancel` | `{version}`; permitted only before the UTC booking date; rejected on the booking date itself and no longer routed for approval |
+| POST `/api/bookings/{id}/check-in` | `{version,card_id}`; booking owner only; evaluated against server time |
+| POST `/api/bookings/{id}/check-out` | `{version}`; checked-in booking owner only; opens from `max(start_at,end_at−1800)` |
+| GET `/api/approvals` | Admin pending approvals list |
+| POST `/api/bookings/{id}/decision` | Admin `{version,decision,reason}`, where `decision` is `APPROVE` or `REJECT` |
+| GET `/api/no-shows` | User's own no-show records; admins see all |
+| POST `/api/no-shows/{id}/revoke` | Admin `{reason}`; revokes an erroneous no-show record; idempotent on repeat calls; does not restore the old booking |
+| GET `/api/notifications` | User's own in-app notifications only |
+| POST `/api/notifications/{id}/read` | `{version}` marks the user's own notification as read |
+| POST `/api/evidence` | Uploads the user's own evidence attachment and returns `evidence_id` |
+| GET `/api/evidence/{id}` | Downloadable only by the attachment owner or an admin; inline execution is prohibited |
+| GET/POST/PATCH/DELETE `/api/users[/{id}]` | Admin user CRUD; cannot delete oneself or remove the last active admin |
+| GET/POST/PATCH/DELETE `/api/courses[/{id}]` | Students read courses in their programme; teachers read by programme/department; admins read/write all |
+| GET `/api/calendar` | Resource occupancy and takeover slots; other users' reasons and identities are omitted |
+| GET `/api/analytics` | Admin totals for users/resources, booking counts, underutilised resources, peak hours, and daily statistics |
+| GET `/api/audit` | Admin paginated audit log |
+| Any `/api/course-sessions[/{id}]` | Returns `410`; timetable occupancy has been removed |
 
-路径中的方括号表示列表／详情两种路由，不是实际 URL 的字符。POST 创建使用列表地址，PATCH/DELETE 使用详情地址。不支持的 HTTP 方法返回 405。
+Square brackets in paths indicate list vs. detail routes and are not literal URL characters. Use the list path for `POST` creation and the detail path for `PATCH`/`DELETE`. Unsupported HTTP methods return `405`.
 
-登录编号为字符串，支持 `u5839963` 和既有演示用户名；并非仅数字学号。用户对象增加 `programme_id,programme_code,programme_name,must_change_password`，未分配专业时专业字段为 null。管理员创建／重置及批量导入的账号须先改密，`must_change_password=true` 时普通业务接口返回 `403 PASSWORD_CHANGE_REQUIRED`。
+University IDs are strings supporting formats like `u5839963` as well as existing demo usernames—not solely numeric student numbers. User objects now include `programme_id,programme_code,programme_name,must_change_password`, with programme fields set to `null` when unassigned. Accounts created/reset by an admin or imported via CSV must change their password first; while `must_change_password=true`, standard business endpoints return `403 PASSWORD_CHANGE_REQUIRED`.
 
-改密的新密码须为 8–32 字符，拒绝常见、纯数字、纯空白、与个人信息过于相似及与当前相同的密码，不强制字符种类组合。成功返回 `{"data":{"password_changed":true,"reauthenticate":true}}`；当前及其他旧会话失效，前端应回到登录页并重新获取 CSRF。失败不得清空用户当前会话。
+New passwords must be 8–32 characters long; common passwords, all-numeric strings, whitespace-only strings, values too similar to personal details, and the current password are rejected, while character-class mixing is not enforced. On success, the endpoint returns `{"data":{"password_changed":true,"reauthenticate":true}}`; the current and any other active sessions are invalidated, and the frontend should return to the sign-in page and fetch a new CSRF token. Failed attempts must not clear the user's current session.
 
-## 预约字段、查询和状态
+## Booking Fields, Queries, and Statuses
 
-创建必填 `resource_id`、`start_at`、`end_at`、`booking_reason`；可选 `course_id`、`is_special`、`evidence_text`、`evidence_url`、`evidence_id`、`takeover_of`。特批 `is_special=true` 必须至少提供一种证据；原因最多 1000 字符、证据文字最多 4000 字符、链接最多 2048 字符。链接只接受 HTTP/HTTPS，服务端不抓取 URL。
+Required fields for creation: `resource_id`, `start_at`, `end_at`, and `booking_reason`; optional fields: `course_id`, `is_special`, `evidence_text`, `evidence_url`, `evidence_id`, and `takeover_of`. Special override requests (`is_special=true`) require at least one form of evidence; `booking_reason` may be up to 1,000 characters, `evidence_text` up to 4,000 characters, and `evidence_url` up to 2,048 characters. Only HTTP/HTTPS URLs are accepted, and the server does not fetch external URLs.
 
-使用日期之前，普通未来预约可 PATCH `resource_id/start_at/end_at/booking_reason/course_id` 并带 `version`。到了 UTC 使用日期、尚未开始的预约，只允许提交 `version` 与 `booking_reason`；即使原值未变，也不要重复提交时间／资源／课程字段。已批准特批的资源／时段不可直接修改；取消重提仍受取消期限约束。接手预约不可编辑。变更时资格、状态、时段、次数和冲突均重新校验。
+Prior to the UTC booking date, standard upcoming bookings may `PATCH` `resource_id/start_at/end_at/booking_reason/course_id` along with `version`. Once the UTC booking date arrives (and before the booking starts), only `version` and `booking_reason` may be submitted; do not re-submit unchanged time, resource, or course fields. The resource and time slot of an approved special booking cannot be edited directly; cancelling and re-submitting remains subject to the cancellation deadline. Takeover bookings cannot be edited. Any modification re-validates eligibility, resource status, time slots, quotas, and conflicts.
 
-创建／修改的 `course_id` 必须在预约责任人的专业课程范围内；管理员编辑他人预约也按责任人检查。未分配专业的学生可省略课程，但不能借其他专业的课程 ID 提交。普通预约仍支持当天未来时段，例如 14:12 最早 14:15；客户端不能提交自定义当前时间绕过判定。
+When creating or editing a booking, `course_id` must belong to the active courses within the booking owner's programme; admins editing another user's booking are validated against the booking owner's programme as well. Students without an assigned programme may omit `course_id` but cannot submit a course ID belonging to another programme. Standard bookings still support remaining future slots on the current day (e.g., at 14:12, the earliest selectable slot is 14:15); clients cannot submit a custom current timestamp to bypass server checks.
 
-| 查询 | 参数 |
+| Query | Parameters |
 | --- | --- |
 | resources | `q,type_code,department_id,status,limit,offset` |
-| bookings | `history=0/1,scope=mine/all,status,limit,offset`；all 仅 Admin |
-| users | `q` 学校编号前缀、`limit,offset`；不对密文邮箱做模糊检索 |
-| calendar | 必填 `resource_id,start_at,end_at`，范围最多 31 天 |
-| analytics | 可选 `start_at,end_at`，默认近 30 天，最多 366 天 |
-| 其他列表 | `limit,offset` |
+| bookings | `history=0/1,scope=mine/all,status,limit,offset`; `all` is Admin-only |
+| users | `q` (university ID prefix), `limit,offset`; fuzzy search is not performed on encrypted emails |
+| calendar | Required: `resource_id,start_at,end_at` (maximum range: 31 days) |
+| analytics | Optional: `start_at,end_at` (defaults to the last 30 days; maximum range: 366 days) |
+| Other lists | `limit,offset` |
 
-预约返回 `booking_status`、`version`、`checkin_at`、`checkout_at`、`quota_charged`、`is_special`、`is_takeover`、`cancel_reason`、审批原因和前端参考 `actions` 等。新增 `checkout_available_at`（UTC Unix 秒）、`time_editable`、`reason_only_edit`。当天不返回 cancel；未开始且允许修改理由时仍返回 edit，但 `time_editable=false`、`reason_only_edit=true`；签退按钮到允许时刻且已签到才出现。可操作性最终以服务器实时检查为准。
+Booking responses include `booking_status`, `version`, `checkin_at`, `checkout_at`, `quota_charged`, `is_special`, `is_takeover`, `cancel_reason`, approval reason, and frontend reference hints under `actions`. Newly added fields include `checkout_available_at` (UTC Unix seconds), `time_editable`, and `reason_only_edit`. On the booking date itself, `cancel` is omitted from `actions`; if the booking has not yet started and reason edits are allowed, `edit` is still returned with `time_editable=false` and `reason_only_edit=true`; the check-out action appears only once checked in and once the check-out window has opened. Final actionability is always enforced by real-time server checks.
 
-| 状态 | 占用预约区间 | 含义 |
+| Status | Occupies Booking Slot | Meaning |
 | --- | --- | --- |
-| PENDING | 是 | 特批待审批 |
-| CONFIRMED | 是 | 已确认、等待签到 |
-| CHECKED_IN | 是 | 已签到、等待签退 |
-| CANCEL_PENDING | 是 | 仅升级前的历史取消待审；保留审批及缺席暂缓，不再新建 |
-| COMPLETED | 否 | 已签退，进入历史 |
-| CANCELLED | 否 | 主动取消、批准取消、缺席或停权取消 |
-| REJECTED | 否 | 预约特批拒绝 |
+| PENDING | Yes | Special override booking awaiting approval |
+| CONFIRMED | Yes | Confirmed and awaiting check-in |
+| CHECKED_IN | Yes | Checked in and awaiting check-out |
+| CANCEL_PENDING | Yes | Legacy cancellation request predating the upgrade; preserved for approval and no-show deferral, no longer newly created |
+| COMPLETED | No | Checked out and moved to history |
+| CANCELLED | No | Voluntarily cancelled, cancellation approved, no-show, or cancelled due to suspension |
+| REJECTED | No | Special override booking rejected |
 
-资源返回的 `denial_reason` 表示当前角色／院系或资源状态的拒绝原因；`can_book` 不是某个时段的实时保证，仍需提交时检查停权、额度和冲突。
+A resource's `denial_reason` explains why the current role/department or resource status blocks booking; `can_book` is not a real-time guarantee for a specific time slot, as suspensions, quotas, and conflicts are still checked upon submission.
 
-日历提供的是占用事件，前端按 UTC 09:00–21:00 的 15 分钟网格计算空格。其他人的占用只返回时间／状态，不返回负责人、原因和证据；`occupied_now` 表示已签到尚未签退，可能超过原预约结束时间。
+The calendar endpoint returns occupied events; the frontend computes free slots across the 15-minute UTC grid from 09:00 to 21:00. Other users' bookings expose only time and status—never the owner, reason, or evidence; `occupied_now` indicates an active check-in that has not yet checked out and may extend past the original end time.
 
-`data.takeover_offers` 是可接手区间列表，每项含 `takeover_of,start_at,end_at,requires_special`，不公开原预约人。新建预约时原样带上该项的 `takeover_of`、起止时间和资源 ID，并填写本人的原因；如果 `requires_special=true`，还需特批和证据。报价按服务器当前时间对齐到下一个 15 分钟边界，提交前可能过期，冲突时重新获取日历。不能接手自己的缺席／取消预约绕过次数限制。
+`data.takeover_offers` lists available takeover intervals, each containing `takeover_of,start_at,end_at,requires_special` without revealing the original booker. To take over a slot, submit a new booking passing the offer's exact `takeover_of`, `start_at`, `end_at`, and `resource_id` along with your own reason; if `requires_special=true`, special approval and evidence are also required. Offers are aligned to the next 15-minute boundary from the server's current time and may expire before submission—re-fetch the calendar if a conflict occurs. Users cannot take over their own no-show or cancelled bookings to bypass quota limits.
 
-## 管理员写入及证据
+## Admin Writes & Evidence
 
-用户创建字段：`school_id,user_name,email_address,password,role,department_id,programme_id,card_id,is_active`。前五项必填；Student/Teacher 还必须有院系，新增 Student 必须指定该院系的有效专业。学校编号只含 ASCII 字母、数字、点、下划线、连字符，首字符为字母或数字；保存为小写，创建后不可修改。API 角色值为 STUDENT、TEACHER、OTHER、ADMIN。更新带 version；管理员设置新密码后强制本人改密，不能自行传入 `must_change_password=false` 绕过。密码、哈希、卡摘要永不返回。
+User creation fields: `school_id,user_name,email_address,password,role,department_id,programme_id,card_id,is_active`. The first five fields are required; `STUDENT` and `TEACHER` accounts also require a department, and newly created `STUDENT` accounts must specify a valid programme within that department. University IDs may contain only ASCII letters, digits, dots, underscores, and hyphens, starting with a letter or digit; they are stored in lowercase and cannot be changed after creation. Valid API role values are `STUDENT`, `TEACHER`, `OTHER`, and `ADMIN`. Updates require `version`; setting a new password via admin forces the user to change their password on next login and cannot be bypassed by passing `must_change_password=false`. Passwords, hashes, and card digests are never returned.
 
-资源创建字段：`resource_code,resource_name,type_code,resource_status,department_id,capacity,location`。code/name/type 必填；SPECIALIST_EQUIPMENT 必须绑定院系。type 值见 RULES.md 对应的 API 常量；status 为 ACTIVE、MAINTENANCE、RETIRED。已有有效预约时不能改变资源类型、院系或可用状态；须先处理预约，历史记录保留。
+Resource creation fields: `resource_code,resource_name,type_code,resource_status,department_id,capacity,location`. `code`, `name`, and `type` are required; `SPECIALIST_EQUIPMENT` must be bound to a department. Valid `type_code` values correspond to the API constants in `RULES.md`; valid `resource_status` values are `ACTIVE`, `MAINTENANCE`, and `RETIRED`. A resource's type, department, or availability status cannot be changed while active bookings exist—handle active bookings first; historical records are preserved.
 
-课程字段：`course_code,course_name,is_active,programme_ids`；专业关联使用 ID 数组。返回增加 `programme_ids,programme_names`。学生的列表与详情权限同样受专业约束，隐藏课程的详情返回 404。删除用户／资源／课程若有受保护历史引用返回 409，建议停用用户、退役资源、停用课程。
+Course fields: `course_code,course_name,is_active,programme_ids`, where programme associations use an array of IDs. Responses include `programme_ids` and `programme_names`. Student list and detail permissions are equally constrained by programme; requesting detail for a hidden course returns `404`. Deleting a user, resource, or course with protected historical references returns `409`; deactivate users, retire resources, or deactivate courses instead.
 
-批量学生导入由本机管理命令完成，不新增公开注册接口，CSV 字段和命令见 [COURSE_SOURCES.md](COURSE_SOURCES.md)。
+Bulk student imports are performed via a local management command rather than a public registration endpoint; see [COURSE_SOURCES.md](COURSE_SOURCES.md) for CSV columns and CLI usage.
 
-证据上传：`{"filename":"proof.pdf","content_base64":"..."}`，PDF、PNG、JPEG，后缀和头部签名匹配，解码大小 1 byte–2 MiB。只保存并下载，不执行、渲染或抓取附件。魔数检查不等于病毒扫描，正式部署需接入恶意文件扫描／隔离流程。
+Evidence upload payload: `{"filename":"proof.pdf","content_base64":"..."}`. Supported formats are PDF, PNG, and JPEG with matching file extensions and magic-byte signatures, and decoded sizes between 1 byte and 2 MiB. Attachments are stored and downloaded only—never executed, rendered, or fetched externally. Magic-byte validation is not a substitute for antivirus scanning; production deployments must integrate malware scanning and quarantine workflows.
 
-## 常见错误
+## Common Errors
 
-| HTTP | code 示例 | 前端处理 |
+| HTTP | Example `code` | Frontend Handling |
 | --- | --- | --- |
-| 401 | AUTH_REQUIRED、INVALID_CREDENTIALS | 登录／重新登录；不能推断账号是否存在 |
-| 403 | CSRF_FAILED | 重新获取 token；登录后采用新 token |
-| 403 | PASSWORD_CHANGE_REQUIRED、CURRENT_PASSWORD_INCORRECT | 先完成本人改密，或更正当前密码 |
-| 403 | RESOURCE_ACCESS_DENIED、DAILY_RESOURCE_LIMIT | 解释硬规则，特批不能绕过 |
-| 403 | BOOKING_SUSPENDED、OUTSIDE_BOOKING_WINDOW、SPECIAL_APPROVAL_REQUIRED | 可在其他硬规则满足时填写特批理由和证据 |
-| 404 | NOT_FOUND | 不存在或当前用户不可见，避免枚举他人对象 |
-| 409 | STALE_VERSION、IDEMPOTENCY_CONFLICT、RESOURCE_CONFLICT、PERSONAL_CONFLICT | 重新获取数据、处理冲突；不得强行覆盖 |
-| 409 | CANCELLATION_DEADLINE_PASSED、SAME_DAY_CHANGE_FORBIDDEN | 使用日当天不能取消或改时间／资源／课程，只允许开始前改理由 |
-| 409 | CHECKOUT_WINDOW_CLOSED | 等待 `checkout_available_at` 后签退 |
-| 422 | INVALID_PASSWORD、PASSWORD_UNCHANGED、PASSWORD_CONFIRMATION_MISMATCH | 按密码要求重新填写，确认两次新密码相同 |
-| 413 / 415 / 422 | BODY_TOO_LARGE、JSON_REQUIRED、INVALID_INPUT 等 | 修正大小、类型、必填项与时段 |
-| 429 | RATE_LIMITED | 暂停请求，按 Retry-After 与错误提示重试 |
-| 503 | DATABASE_BUSY、RATE_LIMIT_UNAVAILABLE | 指数退避，业务重试保留原幂等键和原载荷 |
+| 401 | `AUTH_REQUIRED`, `INVALID_CREDENTIALS` | Sign in or re-authenticate; do not reveal whether an account exists |
+| 403 | `CSRF_FAILED` | Re-fetch CSRF token; adopt the rotated token after sign-in |
+| 403 | `PASSWORD_CHANGE_REQUIRED`, `CURRENT_PASSWORD_INCORRECT` | Complete self password change first, or correct the current password |
+| 403 | `RESOURCE_ACCESS_DENIED`, `DAILY_RESOURCE_LIMIT` | Explain hard policy rules; special overrides cannot bypass these |
+| 403 | `BOOKING_SUSPENDED`, `OUTSIDE_BOOKING_WINDOW`, `SPECIAL_APPROVAL_REQUIRED` | Allow submitting a special override reason and evidence if all other hard rules pass |
+| 404 | `NOT_FOUND` | Resource does not exist or is invisible to the current user; avoid enumerating others' objects |
+| 409 | `STALE_VERSION`, `IDEMPOTENCY_CONFLICT`, `RESOURCE_CONFLICT`, `PERSONAL_CONFLICT` | Re-fetch latest data and resolve conflicts; never force-overwrite |
+| 409 | `CANCELLATION_DEADLINE_PASSED`, `SAME_DAY_CHANGE_FORBIDDEN` | Cannot cancel or edit time/resource/course on the booking date; only reason edits are allowed before start |
+| 409 | `CHECKOUT_WINDOW_CLOSED` | Wait until `checkout_available_at` before checking out |
+| 422 | `INVALID_PASSWORD`, `PASSWORD_UNCHANGED`, `PASSWORD_CONFIRMATION_MISMATCH` | Re-enter according to password policy and ensure both new password entries match |
+| 413 / 415 / 422 | `BODY_TOO_LARGE`, `JSON_REQUIRED`, `INVALID_INPUT`, etc. | Fix payload size, content type, required fields, or time slot values |
+| 429 | `RATE_LIMITED` | Pause requests and retry according to `Retry-After` and error guidance |
+| 503 | `DATABASE_BUSY`, `RATE_LIMIT_UNAVAILABLE` | Use exponential backoff; preserve the original idempotency key and payload on business retries |
 
-500 为未预期错误，仅返回通用信息，服务器保留受控日志。客户端不接收 SQL、内部路径、密钥、密码或堆栈。真实测试结果见 VALIDATION.md。
+`500` indicates an unexpected server error and returns only a generic message while recording controlled logs on the server. Clients never receive SQL statements, internal paths, secrets, passwords, or stack traces. For actual test results, see `VALIDATION.md`.

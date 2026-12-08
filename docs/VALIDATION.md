@@ -1,63 +1,63 @@
-# 验证结果
+# Validation Results
 
-本报告记录已实际执行的检查，不把需求表、配置文件或未执行的测试视为通过。验收日期：2026-12-03（用户本地日期）；负载原始记录使用 UTC。
+This report records the checks that were actually executed; requirements tables, configuration files, and unexecuted tests are not treated as passed results. Acceptance date: 2026-12-03 (user's local date); raw load-test records use UTC.
 
-## 最终回归
+## Final Regression
 
-统一格式化后再次运行完整测试，结果如下：
+After applying uniform code formatting, the full test suite was re-run with the following results:
 
-| 检查 | 实际结果 |
+| Check | Actual Result |
 | --- | --- |
-| PostgreSQL 16.2 + Redis 6.2.14 | 117 / 117 通过，0 跳过，9.897 秒 |
-| SQLite | 共发现 117 项，111 通过，6 项真实并发／Redis 集成测试跳过，8.067 秒 |
-| Ruff F/I 静态检查 | 通过，无未使用导入／未定义名称和导入顺序问题 |
-| Ruff 格式检查 | 所有适用源文件符合统一格式，110 字符目标行宽 |
-| `makemigrations --check --dry-run` | 无未生成的模型变更 |
-| `manage.py check` | 无问题 |
-| Python 编译检查 | 通过 |
+| PostgreSQL 16.2 + Redis 6.2.14 | 117 / 117 passed, 0 skipped, 9.897 s |
+| SQLite | 117 collected: 111 passed, 6 real-concurrency / Redis integration tests skipped, 8.067 s |
+| Ruff F/I static analysis | Passed; no unused imports, undefined names, or import-order issues |
+| Ruff format check | All applicable source files conform to uniform formatting (110-character target line length) |
+| `makemigrations --check --dry-run` | No ungenerated model changes |
+| `manage.py check` | No issues |
+| Python bytecode compilation check | Passed |
 
-运行环境为 Linux、Python 3.12.16、Django 5.2.20。以上是此次云端环境中的结果，未在用户 Windows 电脑或原项目数据库中执行。Windows 启动命令、相对解释器路径已提供，避免依赖上一次失效的绝对虚拟环境地址。
+The test environment ran Linux, Python 3.12.16, and Django 5.2.20. The results above reflect this cloud environment and were not executed on the user's Windows machine or original project database. Windows startup commands and relative interpreter paths are provided to avoid relying on an outdated absolute virtual environment path from an earlier build.
 
-## 业务与安全覆盖
+## Business & Security Coverage
 
-- 资源／角色／院系矩阵；学生可订公共资源和所有 Computer Lab、专业设备限定所属院系、课堂仅 Teacher；特批不能绕过硬性资格。
-- 15 分钟网格、09–21 UTC、单次最多 2 小时、七个使用日期窗口、每人每资源每天 3 笔；Teacher 辅导日额度及特批。
-- Pending 占位和计额度、批准／拒绝、同日取消暂缓结算、按原签到窗口处理迟审、待审过期释放。
-- 本人卡签到、前后 15 分钟含边界、签退、缺席唯一计次、接手免额度与再次签到、禁止接手自己的释放预约。
-- 真实滚动 30 天、下一月同日零点、月末／闰年、期满重置、撤销误记及取消预约不恢复。
-- 不同资源的缺席逆序结算、迟审取消插入较早事件、撤销触发事件后仍存在另一个有效缺席组合：处罚依据事件时间重算，不能因处理顺序漏停权。
-- 正确／错误登录、密码加盐及落盘加密、不泄露密码／卡凭据、管理员权限、对象越权、日历隐私、附件权限。
-- CSRF、Origin、会话轮换、错误 JSON／字段类型／巨大 ID、SQL 注入式输入、加密字段损坏拒绝、共享限流失效拒绝。
-- 幂等载荷大小写不混同、幂等响应与业务写入一起回滚、修改版本冲突、管理员权限变更后重新授权。
-- 管理 CRUD、通知隐私、空结果、资源及用户数量统计、未使用资源显示零次数、查询数量不随列表长度线性增长。
+- Resource / role / department permission matrix: students can book common spaces and all Computer Labs, specialist equipment is restricted to its owning department, classrooms are restricted to Teachers, and special overrides cannot bypass hard eligibility rules.
+- 15-minute grid, 09:00–21:00 UTC opening hours, 2-hour maximum per booking, 7-day usage window, 3 bookings per user per resource per day, and Teacher daily academic support duration limits plus special overrides.
+- `Pending` slot holding and quota accounting, approvals/rejections, deferred settlement for same-day cancellations, handling late approvals against the original check-in window, and expiration/release of unapproved pending requests.
+- Owner-only ID card check-in, inclusive ±15-minute boundaries, check-out, unique no-show counting, quota-free slot takeovers with fresh check-in, and blocking users from taking over their own released bookings.
+- True rolling 30-day penalty window, `00:00 UTC` on the same calendar day of the next month, month-end/leap-year handling, expiration reset, revocation of erroneous no-shows, and non-restoration of cancelled bookings.
+- Out-of-order no-show settlement across different resources, late cancellation approvals inserting earlier events, and revoking a trigger event when another valid no-show pair still exists: penalties are recomputed strictly by event timestamp rather than missed due to processing order.
+- Valid/invalid sign-ins, salted password hashing and encryption at rest, non-disclosure of passwords/card credentials, admin permissions, cross-user object authorisation, calendar privacy, and attachment access controls.
+- CSRF protection, `Origin` validation, session rotation, malformed JSON / wrong field types / oversized IDs, SQL-injection-style inputs, rejection of corrupted ciphertext fields, and fail-closed behaviour when shared rate limiting is unavailable.
+- Case-sensitive idempotent payload hashing, atomic rollback of idempotency receipts alongside failed business writes, optimistic version conflicts, and re-authorisation after admin privilege changes.
+- Admin CRUD operations, notification privacy, empty query results, resource and user count analytics, zero-count reporting for unused resources, and constant SQL query counts independent of list length.
 
-这些测试是针对选定规则的回归，并不表示 B 的原始 42 条全部原样通过；被覆盖或修改的条款见 RULES.md。
+These tests verify regressions against the finalised specification and do not imply that all 42 of Team Member B's original items passed verbatim; see `RULES.md` for overridden or adapted items.
 
-## 真实并发与负载
+## Real Concurrency & Load Testing
 
-使用真实独立 PostgreSQL 连接运行事务竞争测试，覆盖同一资源抢订、同一用户跨资源重叠、并发每日额度、旧版本更新、同键请求去重。Redis 并发计数测试使用实际服务，未用内存替代。
+Transactional race-condition tests were executed using real independent PostgreSQL connections, covering concurrent contention for the same resource, cross-resource overlaps by the same user, concurrent daily quotas, stale-version updates, and same-key request deduplication. Redis concurrent counter tests ran against a live Redis service rather than an in-memory stub.
 
-通过 Gunicorn 进行约 20 秒、8 个已登录用户的混合请求测试：1594 次请求，约 79.36 请求/秒，总体 P95 58.36 ms；316 次创建全部返回 201，创建 P95 67.77 ms；1278 次读取全部返回 200，无 5xx。
+A ~20-second mixed-workload test via Gunicorn with 8 signed-in users processed 1,594 requests (~79.36 requests/s) with an overall P95 latency of 58.36 ms; all 316 booking creation requests returned `201` (creation P95: 67.77 ms), and all 1,278 read requests returned `200`, with zero `5xx` responses.
 
-实际原始计数、精确延迟与环境见 [PERFORMANCE.md](PERFORMANCE.md) 和 [load-results.json](load-results.json)。随后 8 人争抢同一时段，仅 1 人成功、7 人返回 409，数据库只保留 1 笔预约。每页 10 条及 100 条资源列表均为 3 条 SQL。测试启用会话、CSRF、字段加密及 Redis 限流，负载传输为回环 HTTP；该数字不包含 TLS 和外部网络，不是生产最大容量结论。
+For raw counts, exact latency percentiles, and environment details, see [PERFORMANCE.md](PERFORMANCE.md) and [load-results.json](load-results.json). Immediately afterwards, 8 users competed concurrently for the exact same slot: only 1 succeeded while 7 received `409`, leaving a single booking in the database. Resource list queries executed 3 SQL statements for both 10-item and 100-item pages. Tests ran with sessions, CSRF, field encryption, and Redis rate limiting enabled over local loopback HTTP; these figures exclude TLS overhead and external network latency and do not represent maximum production capacity.
 
-## HTTPS、重启和恢复
+## HTTPS, Restarts, and Recovery
 
-真实启动 HTTPS 服务，客户端使用生成的 CA 进行证书和主机名验证，未关闭验证，协商 TLS 1.3。验证 Secure 会话 cookie、CSRF 登录、资源读取、创建预约及相同幂等键重试、重启服务后会话继续有效、退出后会话失效。可复现脚本：`python scripts/verify_https.py`，需要安装 requirements-dev.txt。
+A live HTTPS server was started and verified by a client performing full certificate-chain and hostname validation against the generated CA (without disabling verification), negotiating TLS 1.3. Checks verified `Secure` session cookies, CSRF sign-in, resource reads, booking creation and idempotent retries with the same key, session persistence across server restarts, and session invalidation upon sign-out. Reproducible script: `python scripts/verify_https.py` (requires `requirements-dev.txt`).
 
-SQLite 与 PostgreSQL 运维用例均通过。实际使用 `pg_dump` 创建加密备份，认证／结构检查后恢复至新 PostgreSQL 数据库，运行 startup_check 并核对内容与密码。错误密钥不创建目标，已有目标拒绝覆盖，密文损坏不修改目标。SQLite 验证新文件恢复、已有文件保护、维护模式条件及 WAL 边文件保护。
+Both SQLite and PostgreSQL operational test cases passed. Encrypted backups were created using `pg_dump`, authenticated and structurally verified, and restored into a fresh PostgreSQL database followed by `startup_check` and verification of data and passwords. Incorrect keys refused to create a target database, existing target names were protected from overwriting, and corrupted ciphertexts left targets untouched. SQLite tests verified restoration to a new file, protection of existing files, `MAINTENANCE_MODE` enforcement, and WAL sidecar file protection.
 
-对 User、Booking、Evidence（含二进制）、NoShow、Notification、IdempotencyRecord 的密文执行实际密钥轮换，移除旧钥后读回并验证；使用新钥再次备份、恢复成功。未把测试密钥、测试数据库或本机证书放进交付包。
+Live key rotation was executed across encrypted fields in `User`, `Booking`, `Evidence` (including binary payloads), `NoShow`, `Notification`, and `IdempotencyRecord`, followed by removing the old key, reading back and verifying all records, and successfully backing up and restoring with the new key. No test keys, test databases, or local certificates were included in the delivery package.
 
-## 部署检查的明确边界
+## Explicit Boundaries of Deployment Checks
 
-生产配置下 `manage.py check --deploy` 返回 4 条提示，未隐藏：
+Under production settings, `manage.py check --deploy` emits 4 warnings, which are documented transparently below:
 
-| Django 提示 | 本项目情况 |
+| Django Warning | Project Context |
 | --- | --- |
-| security.W002 | 自定义 API 中间件已统一设置 `X-Frame-Options: DENY`，检查器只识别内置中间件名称 |
-| security.W003 | `SafeCsrfMiddleware` 继承 Django `CsrfViewMiddleware` 并保留校验；真实客户端与强制 CSRF 测试均已验证，检查器只识别内置路径 |
-| security.W005 | 未强制所有子域 HSTS，需部署方确认所有子域都具备 HTTPS 后决定 |
-| security.W021 | 未启用 HSTS preload，需拥有真实域名并按部署流程决定 |
+| `security.W002` | Custom API middleware uniformly sets `X-Frame-Options: DENY`; Django's check inspects only built-in middleware class names |
+| `security.W003` | `SafeCsrfMiddleware` subclasses Django's `CsrfViewMiddleware` and preserves CSRF validation (verified via real-client and forced-CSRF tests); Django's check inspects only the built-in module path |
+| `security.W005` | `SECURE_HSTS_INCLUDE_SUBDOMAINS` is not forced; operators should enable this once all subdomains are confirmed to serve HTTPS |
+| `security.W021` | `SECURE_HSTS_PRELOAD` is not enabled; operators should decide based on domain ownership and deployment procedures |
 
-Docker 不在此次环境中，因此没有运行 Compose 镜像；配置的 PostgreSQL 17／Redis 7.4 与此次原生测试版本不同，正式使用时应再做部署验收。尚未进行持续数小时的压力测试、大历史库容量测试、真实大学 SSO／读卡器集成、第三方渗透测试或用户旧数据迁移。
+Docker was not available in this environment, so the Compose images were not executed; the configured PostgreSQL 17 and Redis 7.4 images differ from the native versions tested here and require post-deployment acceptance verification. Multi-hour soak tests, large historical database capacity benchmarks, real institutional SSO / physical card-reader integrations, third-party penetration testing, and legacy user data migrations have not yet been performed.

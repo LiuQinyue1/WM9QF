@@ -1,46 +1,46 @@
-# 性能与并发验证
+# Performance & Concurrency Validation
 
-本次完成了真实 PostgreSQL、Redis 和 Gunicorn 的有界负载测试。结果仅说明这组本地负载下的行为，不能据此承诺生产环境的最大并发或响应时间。
+Bounded load tests were executed against live PostgreSQL, Redis, and Gunicorn instances. These results describe behaviour only under this specific local test load and must not be used to guarantee maximum concurrency or response times in production.
 
-## 实测配置
+## Test Configuration
 
-- 记录时间：2026-12-02 18:44:38 UTC。
-- Python 3.12.16、Django 5.2.20、PostgreSQL 16.2、Redis 6.2.14、Gunicorn 23.0.0。
-- Gunicorn 两个进程，每个进程四个线程；数据库、Redis 和客户端位于同一测试环境。
-- 八个已登录学生账号，161 个资源；每个账号每 100 ms 发起一次请求，持续约 20 秒。
-- 请求比例：资源列表 60%、资源日历 20%、新建预约 20%。真实会话、CSRF、Argon2 登录、字段加密、事务和 Redis 限流均启用；登录和建库不计入负载时段。
-- 传输为本机回环 HTTP。TLS 握手、网络延迟和证书验证不包含在这些延迟内；HTTPS 单独验证。
+- Recorded at: `2026-12-02 18:44:38 UTC`.
+- Python 3.12.16, Django 5.2.20, PostgreSQL 16.2, Redis 6.2.14, Gunicorn 23.0.0.
+- Gunicorn running 2 worker processes with 4 threads each; the database, Redis, and load client ran on the same test host.
+- 8 signed-in student accounts and 161 resources; each account issued 1 request every 100 ms for approximately 20 seconds.
+- Request mix: 60% resource list, 20% resource calendar, 20% create booking. Real sessions, CSRF protection, Argon2 sign-in, field-level encryption, database transactions, and Redis rate limiting were all active; sign-in and database setup were excluded from the measured load window.
+- Transport used local loopback HTTP. TLS handshakes, network latency, and certificate validation are excluded from these latency numbers; HTTPS is verified separately.
 
-## 测量结果
+## Measured Results
 
-| 请求 | 数量 | P50 | P95 | 最大值 |
+| Request | Count | P50 | P95 | Max |
 | --- | ---: | ---: | ---: | ---: |
-| 资源列表 | 960 | 7.64 ms | 20.41 ms | 148.94 ms |
-| 资源日历 | 318 | 24.11 ms | 52.27 ms | 92.50 ms |
-| 新建预约 | 316 | 44.64 ms | 67.77 ms | 249.73 ms |
-| 合计 | 1594 | 11.80 ms | 58.36 ms | 249.73 ms |
+| Resource list | 960 | 7.64 ms | 20.41 ms | 148.94 ms |
+| Resource calendar | 318 | 24.11 ms | 52.27 ms | 92.50 ms |
+| Create booking | 316 | 44.64 ms | 67.77 ms | 249.73 ms |
+| Total | 1594 | 11.80 ms | 58.36 ms | 249.73 ms |
 
-实际持续 20.09 秒，吞吐量 79.36 请求/秒。1278 次读取返回 200，316 次创建返回 201；负载时段无 429、5xx 或意外冲突。该吞吐量受客户端主动节奏限制，**不是测得的容量上限**。
+Actual elapsed duration was 20.09 seconds, yielding a throughput of 79.36 requests/s. All 1,278 read requests returned `200` and all 316 creation requests returned `201`, with zero `429`, `5xx`, or unexpected conflict responses during the load window. This throughput was paced by the client's request interval and **is not the measured capacity ceiling**.
 
-随后八个不同账号同时申请同一资源同一时段：一笔返回 201，七笔返回 409，数据库只有一笔成功预约。总新增 317 笔预约，包含这笔竞争测试预约。独立连接事务测试还验证了同一用户重叠预约、每日额度、版本冲突和同一请求键重试；Redis 原子计数测试验证同时五次请求在额度为二时恰好放行两次。
+Immediately afterwards, 8 distinct accounts concurrently requested the same resource and time slot: 1 succeeded with `201` and 7 were rejected with `409`, leaving exactly one confirmed booking in the database. In total, 317 bookings were created, including this contention test booking. Separate multi-connection transactional tests also verified same-user overlapping bookings, daily quotas, stale-version conflicts, and idempotent retries, while Redis atomic counter tests confirmed that 5 concurrent requests against a quota of 2 admitted exactly 2 requests.
 
-资源列表每页 10 条和 100 条均执行 **3 条 SQL**，没有随结果行数增加的院系查询。测试通过 Django `CaptureQueriesContext` 记录实际查询数量，而不是按代码推算。数据库约束和用户锁、资源锁共同保护预约写入；新建预约明显慢于只读列表，后续扩容应首先观察写入事务与锁等待。
+Resource list queries executed **3 SQL statements** for both 10-item and 100-item pages, with no per-row department queries. Query counts were recorded via Django's `CaptureQueriesContext` rather than estimated from source code. Database constraints together with user-level and resource-level locks protect booking writes; creating bookings is noticeably slower than read-only list queries, so future scaling efforts should monitor write transactions and lock wait times first.
 
-原始指标在 [load-results.json](load-results.json)。这些结果没有涵盖大规模历史数据、长时间运行、跨机器网络、数据库故障转移、连接池饱和或存储设备变慢。
+Raw metrics are stored in [load-results.json](load-results.json). These results do not cover large historical datasets, long-running soak tests, cross-machine networking, database failover, connection-pool saturation, or degraded storage I/O.
 
-## 重复运行
+## Re-Running the Test
 
-仅在 Linux 或容器内、**专用的一次性测试数据库**运行。先安装 `requirements.txt`，设置 `DATABASE_URL` 与 `REDIS_URL`。脚本拒绝生产模式和 SQLite，会写入带随机前缀的测试账号、资源、预约；运行后应销毁测试库。
+Run only on Linux or inside a container against a **dedicated, disposable test database**. Install `requirements.txt` and configure `DATABASE_URL` and `REDIS_URL` first. The script refuses to run in production mode or against SQLite, and writes test accounts, resources, and bookings with random prefixes; destroy the test database after running.
 
 ```bash
 python scripts/load_test.py --allow-write --migrate --seconds 20 --users 8 --output load-results.json
 ```
 
-脚本启动独立 Gunicorn，结束时关闭该进程。PostgreSQL 和 Redis 需预先启动。运行期间保持正常限流，避免用关闭安全措施得到的数字描述实际系统性能。脚本有明确的 30 秒、16 用户上限，作为快速回归；正式容量测试可根据实测瓶颈另设工作负载。
+The script starts a standalone Gunicorn instance and terminates it upon exit. PostgreSQL and Redis must already be running. Keep normal rate limits active during runs—do not cite performance figures obtained with security controls disabled. The script enforces hard caps of 30 seconds and 16 users as a quick regression check; formal capacity benchmarks should define separate workloads tailored to observed bottlenecks.
 
-复查建议按顺序进行：
+Follow-up investigations should proceed in order:
 
-1. 固定数据量、硬件、并发与请求比例，记录延迟分位数、状态码和锁等待。
-2. 使用 PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` 检查实际慢查询，结合 `pg_stat_activity` 区分执行慢与等待锁。
-3. 只针对证实的瓶颈调整索引、查询范围、连接数或进程数，再以相同负载比较。
-4. 另做大历史数据、持续负载、过载限流、故障回滚及备份恢复测试；不要把本次本地结果当作生产 SLA。
+1. Fix dataset size, hardware, concurrency, and request mix, and record latency percentiles, HTTP status codes, and lock wait times.
+2. Use PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` to inspect slow queries alongside `pg_stat_activity` to distinguish slow execution from lock contention.
+3. Adjust indexes, query scopes, connection counts, or worker counts only for confirmed bottlenecks, then re-test under identical load.
+4. Conduct separate tests for large historical datasets, sustained load, overload rate limiting, failure rollbacks, and backup/restore; do not treat these local figures as a production SLA.

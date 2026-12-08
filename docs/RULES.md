@@ -1,101 +1,101 @@
-# 规则定稿与冲突处理
+# Rules Finalisation & Conflict Resolution
 
-优先级：本次用户正文及随后确认 > 组员 A 的需求表 > 组员 B 的补充。全部业务时间为固定 UTC+0，不使用英国夏令时。数据库保存带时区时间，API 使用整数 Unix 秒。
+Priority order: the user's main specification and subsequent confirmations > Team Member A's requirements table > Team Member B's supplementary notes. All business times are fixed to UTC+0, without British Summer Time (BST). The database stores timezone-aware timestamps, and the API uses integer Unix seconds.
 
-## 角色与资源
+## Roles and Resources
 
-| 资源 | Student | Teacher（B 的教学 Staff） | Other | Admin |
+| Resource | Student | Teacher (B's Teaching Staff) | Other | Admin |
 | --- | --- | --- | --- | --- |
-| Study Room | 所有院系可订 | 不可订 | 不可订 | 管理 |
-| Group-work Space | 所有院系可订，整间预约 | 不可订 | 不可订 | 管理 |
-| Computer Lab | 所有院系可订 | CS、Engineering、Mathematics 可订 | 不可订 | 管理 |
-| Specialist Equipment | 本资源所属院系可订 | 本资源所属院系可订 | 不可订 | 管理 |
-| Academic Support Session | 不可订、不可特批 | 可订 | 不可订 | 管理 |
-| Classroom | 不显示、不可订、不可特批 | 可订 | 不可订 | 管理 |
+| Study Room | Bookable by all departments | Not bookable | Not bookable | Manage |
+| Group-work Space | Bookable by all departments; entire room booked | Not bookable | Not bookable | Manage |
+| Computer Lab | Bookable by all departments | Bookable by CS, Engineering, Mathematics | Not bookable | Manage |
+| Specialist Equipment | Bookable by the resource's owning department | Bookable by the resource's owning department | Not bookable | Manage |
+| Academic Support Session | Not bookable; special override disallowed | Bookable | Not bookable | Manage |
+| Classroom | Hidden; not bookable; special override disallowed | Bookable | Not bookable | Manage |
 
-化学实验室逐项绑定 CHEM，物理实验室绑定 PHYS，不使用一张覆盖所有专业设备的全局院系白名单。管理员身份提供管理和审批权，不自动获得教师身份。除对学生隐藏的 Classroom 外，用户可查看不可预约的资源及拒绝原因。
+Chemistry labs are bound individually to `CHEM` and physics labs to `PHYS`, rather than using a global department allowlist covering all specialist equipment. The Admin role grants management and approval privileges and does not automatically confer Teacher privileges. Except for `Classroom` (which is hidden from students), users can view unbookable resources along with their denial reasons.
 
-“Other”不自动等同教学 Staff。专业／院系变更后，后续操作重新校验当前权限。特批不能绕过上述硬性限制。教师申请 Study Room/Group-work、跨院系申请专业设备的 B 流程被 A／用户的硬性限制覆盖。
+"Other" is not automatically equivalent to teaching staff. When a user's programme or department changes, subsequent operations re-validate their current permissions. Special overrides cannot bypass the hard restrictions above. Team Member B's workflows allowing teachers to request Study Rooms/Group-work Spaces or cross-department specialist equipment are overridden by Team Member A's and the user's hard restrictions.
 
-保留课程目录管理，但课程不产生课表占用，不参与资源冲突计算。学生只能查看和关联本人专业下的有效课程；未分配专业时课程列表为空，仍可选择不关联课程。教师指定专业时使用该专业目录，未指定时使用本院系目录；管理员可维护全部目录。后端同时检查列表、详情和预约课程关联，不能通过手工提交其他课程 ID 绕过。每笔预约仅有一名责任人，预约单位为整间／整项资源，容量是说明信息。
+Course catalogue management is retained, but courses do not generate timetable occupancy and do not participate in resource conflict calculations. Students can view and associate only active courses under their own programme; if no programme is assigned, the course list is empty and students may still book without associating a course. Teachers use their assigned programme's catalogue if a programme is specified, or their department's catalogue otherwise; admins can manage the entire catalogue. The backend validates list, detail, and booking course associations alike—users cannot bypass this by manually submitting another course ID. Each booking has a single owner, each booking unit reserves the entire room or resource, and capacity is informational metadata only.
 
-示例目录为 CS、ENG、MATH、CHEM、PHYS、WMG、BUSINESS 各一个专业，每个专业三门示例模块；WMG 为 Applied Artificial Intelligence MSc。它表示专业可关联的课程，不表示真实学生已选修全部课程。来源及导入见 [COURSE_SOURCES.md](COURSE_SOURCES.md)。
+The sample catalogue includes one programme each for CS, ENG, MATH, CHEM, PHYS, WMG, and BUSINESS, with three sample modules per programme; WMG uses *Applied Artificial Intelligence MSc*. This represents modules eligible for association with a programme and does not imply that real students are enrolled in all of those modules. See [COURSE_SOURCES.md](COURSE_SOURCES.md) for sources and import instructions.
 
-## 账号与密码
+## Accounts and Passwords
 
-学校编号使用字符串，支持 `u5839963`；不要求纯数字。普通账号由管理员创建或通过 CSV 批量导入，没有公开自助注册。新增学生须分配所属院系及专业，两者必须匹配。
+University IDs are strings supporting formats such as `u5839963`; purely numeric IDs are not required. Regular accounts are created by admins or bulk-imported via CSV—there is no public self-registration. Newly created students must be assigned both a department and a programme, and the two must match.
 
-学生可以自行修改密码，须验证当前密码并两次输入新密码。新密码 8–32 字符，允许空格、Unicode 和密码短语，不强制大小写／数字／特殊字符组合；拒绝纯空白、纯数字、常见、与账号姓名邮箱过于相似以及与当前相同的密码。管理员创建账号、设置新密码或批量导入后强制首次登录改密；完成前不能使用普通业务接口。修改成功后原会话失效，须重新登录。
+Students can change their own passwords by verifying their current password and entering the new password twice. New passwords must be 8–32 characters long; spaces, Unicode characters, and passphrases are permitted, and character-class mixing (uppercase/lowercase/digits/symbols) is not enforced. Whitespace-only strings, all-numeric strings, common passwords, values too similar to the user's account ID/name/email, and the current password are rejected. Accounts created by an admin, given a new password by an admin, or bulk-imported are required to change their password on first sign-in; standard business endpoints cannot be used until this is completed. Upon a successful password change, existing sessions are invalidated and the user must sign in again.
 
-## 时间、次数、原因
+## Time, Quotas, and Reasons
 
-- 开放时间每天 09:00–21:00 UTC；起止时间必须落在 15 分钟边界，同一天，至少 15 分钟，最多 2 小时。
-- 普通预约窗口：今天及之后 6 个 UTC 日期；过去的时间不能新订。当日 14:12 可预订最早 14:15 的空闲时段，起止仍按 15 分钟网格。日历仅在日期表头标记 Today，过去时段与可预约时段分别显示。
-- 已确认：每位用户对同一资源、每个使用日最多 3 笔计额度预约。Pending 计入，缺席取消仍计入；正常取消、拒绝、过期待审释放额度。
-- Teacher 的 Academic Support 同一天普通预约总时长最多 4 小时，待审批时长也计入；超过需要特批。
-- 所有预约都必须填写原因。特批还必须提供文字、链接、附件中的至少一种证据。
-- 同一责任人不能同时预约不同资源；相邻区间允许，例如 10:00–11:00 与 11:00–12:00。
-- 不采用 B 的“整点一小时”与“学生每天仅一小时”。
+- Opening hours are 09:00–21:00 UTC daily; start and end times must fall on 15-minute boundaries within the same UTC day, lasting at least 15 minutes and at most 2 hours.
+- Standard booking window: today plus the next 6 UTC dates; past times cannot be newly booked. At 14:12 on the current day, the earliest selectable free slot is 14:15, still aligned to the 15-minute grid. The calendar marks `Today` only in the date header, displaying past slots and bookable slots distinctly.
+- Confirmed rule: each user may hold at most 3 quota-counting bookings per resource per usage date. `Pending` bookings count toward this quota, and bookings cancelled due to no-show remain counted; voluntary cancellations, rejections, and expired pending requests release the quota.
+- Teachers' standard `Academic Support` bookings are capped at 4 total hours on the same day, including pending approval durations; exceeding this requires a special override.
+- Every booking must include a reason. Special override requests must also provide at least one form of evidence: text, a link, or an attachment.
+- The same user cannot book multiple resources concurrently; adjacent intervals are permitted (e.g., 10:00–11:00 and 11:00–12:00).
+- Team Member B's "top-of-the-hour 1-hour slots" and "1 hour per day limit for students" are not adopted.
 
-特批可用于超普通窗口、教师辅导时长额度、停权期间的新申请；仍受资源资格、资源状态、开放时间、15 分钟间隔、单次 2 小时、每天每资源 3 笔和冲突限制。特批最远 90 天，是防止无限远占位的实现上限。
+Special overrides may be used for requests outside the standard date window, exceeding the teacher academic support duration cap, or submitted during a suspension; they remain subject to resource eligibility, resource status, opening hours, 15-minute intervals, the 2-hour per-booking maximum, the 3-bookings-per-resource-per-day cap, and conflict checks. Special overrides are capped at 90 days in advance as an implementation limit to prevent indefinite future reservations.
 
-## 审批、取消与签到
+## Approvals, Cancellations, and Check-In
 
-特批 Pending 占时段和额度，管理员批准后变为 Confirmed，拒绝则释放。未批准申请在预约开始时过期并释放，不记缺席；这是避免待审占位长期阻塞的实现约定。管理员不能批准已经开始的 Pending。
+Pending special override requests hold both the time slot and quota; they transition to `Confirmed` when approved by an admin and release both when rejected. Unapproved requests expire and release at the booking start time without recording a no-show; this is an implementation rule to prevent unreviewed requests from blocking slots indefinitely. Admins cannot approve a `Pending` request whose start time has already passed.
 
-预约仅能在 UTC 使用日期之前取消，直接释放时段和额度；这不是提前 24 小时。使用日前一天 23:59:59 可取消，当天 00:00 起不能取消，Pending 和 Confirmed、本人和管理员均遵守此规则。不会再创建新的 Cancel Pending。
+Bookings may be cancelled only prior to the UTC booking date, immediately releasing the time slot and quota; this is not a 24-hour advance rule. Cancellation is allowed up to 23:59:59 on the day before the usage date and disallowed starting at 00:00 on the usage date itself—applying equally to `Pending` and `Confirmed` bookings, as well as to booking owners and admins. New `Cancel Pending` requests are no longer created.
 
-当天开始前仅允许修改预约理由；禁止改时间、缩短时长、换资源或课程，避免先改到明天再取消。早于使用日的普通预约仍可按原规则修改时间／资源，已批准特批仍须重新审批时间／资源变更。已开始、已签到或接手的预约不可这样编辑。
+On the booking date prior to start time, only the booking reason may be edited; changing times, shortening durations, switching resources, or changing courses is prohibited to prevent shifting a booking to the next day in order to cancel it. Standard bookings prior to their usage date may still edit times/resources under the original rules, while time/resource changes on approved special bookings still require re-approval. Bookings that have already started, checked in, or been taken over cannot be edited in this manner.
 
-已有历史 Cancel Pending 保留原处理方式：继续占位、计额度并暂缓缺席结算，原签到窗口仍有效。管理员可批准释放，或拒绝后依据原签到记录恢复状态／结算缺席；升级不会删除这些记录。
+Existing legacy `Cancel Pending` records retain their original handling: they continue holding the slot and quota while deferring no-show settlement, and the original check-in window remains valid. Admins may approve them to release the booking, or reject them to restore the prior status / settle a no-show based on existing check-in records; the upgrade does not delete these records.
 
-签到窗口包含两端：开始前 15 分钟至开始后 15 分钟，最晚不超过结束时间。10:00 的预约在 09:45 和 10:15 均可签到；严格超过 10:15 才判缺席。只接受责任人的 ID card 标识，并以服务器接收时间为准。接口模拟读卡器提交，不能声称具备实体读卡硬件的防克隆能力。
+The check-in window is inclusive at both ends: from 15 minutes before start time to 15 minutes after start time, and no later than the end time. A 10:00 booking can check in at both 09:45 and 10:15; strictly after 10:15 it is marked as a no-show. Only the booking owner's ID card identifier is accepted, evaluated against the server's receipt timestamp. The API simulates card-reader submission and cannot claim the anti-cloning capabilities of physical card hardware.
 
-签退必须由已签到的责任人操作，最早时间为 `max(预约开始时间, 预约结束时间 − 30 分钟)`，边界时刻可签退，结束后仍允许补签退。例如 10:00–11:00 最早 10:30 签退；10:00–10:15 最早 10:00 签退。不能通过提前签到在预约开始前签退。
+Check-out must be performed by the checked-in booking owner, opening at `max(booking_start_time, booking_end_time - 30 minutes)`. Check-out is permitted right on the boundary and late check-out remains allowed after the booking ends. For example, a 10:00–11:00 booking can check out starting at 10:30; a 10:00–10:15 booking can check out starting at 10:00. Users cannot check out before the booking starts by checking in early.
 
-缺席将预约置为 Cancelled，保留 NO_SHOW 原因，立即释放剩余时段，原预约额度不退。同一预约只有一条缺席事件，重复扫描不会重复警告、计次或停权。
+A no-show sets the booking to `Cancelled` with the reason `NO_SHOW`, immediately releasing the remaining time slot while keeping the original quota charged. Each booking generates at most one no-show event; repeated background sweeps will not issue duplicate warnings, counts, or suspensions.
 
-剩余时段可申请接手；原预约人不能以接手自己的释放预约绕过额度，这是防止额度套利的实现约定。其他接手人重新签到且不扣预约次数额度，但仍校验资源权限、个人冲突、停权及硬性时间规则。A 的 15 分钟规则优先，因此 B 的 10:46 非网格接手不支持；10:30 或 10:45 的合法网格接手可用。资源超时未签退时，下一个预约人不能实际签到，直至前一责任人签退。
+Remaining intervals may be requested for takeover; the original booker cannot take over their own released booking to bypass quota limits—an implementation rule to prevent quota arbitrage. Another user taking over the slot must check in anew and is not charged a booking count quota, though resource permissions, personal conflicts, suspensions, and hard time rules are still validated. Because Team Member A's 15-minute grid rule takes precedence, Team Member B's off-grid 10:46 takeover is unsupported; valid grid-aligned takeovers at 10:30 or 10:45 are available. If a resource is overdue for check-out, the next booker cannot check in until the previous owner checks out.
 
-## 警告、停权与撤销
+## Warnings, Suspensions, and Revocations
 
-已确认采用真实时间差的滚动 30×24 小时，而不是自然月或 B 的“月底归零”。第一次有效缺席生成站内警告；第二次立即停权。站内通知持久保存，后台不会代发真实邮件。
+The confirmed rule uses a rolling `30 × 24`-hour window based on exact elapsed time rather than calendar months or Team Member B's "end-of-month reset." The first valid no-show generates an in-app warning; the second triggers an immediate suspension. In-app notifications are persisted in the database, and the backend does not send real emails.
 
-停权结束为触发日期的下一日历月同日 00:00 UTC；目标月份没有该日期时取该月最后一天。例如：
+A suspension ends at `00:00 UTC` on the same calendar day of the following month as the trigger date; if the target month lacks that day number, the last day of that month is used instead. For example:
 
-| 触发日期 | 恢复时间 |
+| Trigger Date | Restoration Time |
 | --- | --- |
 | 2026-12-01 | 2027-01-01 00:00 UTC |
 | 2027-01-31 | 2027-02-28 00:00 UTC |
 | 2028-01-31 | 2028-02-29 00:00 UTC |
 
-停权取消未来普通预约和当时尚未获批的 Pending，释放这些预约的额度及时段；已经批准的特批保留。停权期间可在上述期限内取消、按签退窗口签退及提交新的特批申请。恢复时重置处罚累计起点。
+A suspension cancels upcoming standard bookings and unapproved `Pending` requests, releasing their quotas and slots, while preserving already-approved special bookings. During a suspension, a user may still cancel eligible bookings before their usage date, check out within check-out windows, and submit new special override requests. Upon restoration, the penalty accumulation baseline resets.
 
-管理员撤销误记缺席须填写理由并保留审计记录；撤销事件不再计入处罚，必要时即时解除停权。已取消预约不自动恢复，需要重新预约，不能夺走其他人的新预约。
+Admins revoking an erroneous no-show must provide a reason, and an audit log entry is recorded; revoked events no longer count toward penalties, lifting an active suspension immediately if applicable. Cancelled bookings are not automatically restored—the user must re-book and cannot displace another user's new booking.
 
-## B 的验收项适配表
+## Team Member B Acceptance Criteria Mapping
 
-| B 项号 | 本版处理 |
+| B Item # | Handling in This Release |
 | --- | --- |
-| 1–3 | 登录、带盐哈希、管理员审批／撤销权限；密码哈希另做存储加密 |
-| 4 | 学生扩大为所有院系；教师仍采用 A 的三个院系 |
-| 5 | 按具体设备的所属院系判断，整间预约 |
-| 6 | Student 的公共房间、Teacher 的辅导可预约 |
-| 7 | 被 A 的角色硬限制覆盖，教师不能申请 Study/Group |
-| 8 | 学生不能申请辅导，包含特批 |
-| 9、20 | 不允许通过特批绕过院系硬限制 |
-| 10 | 改为 15 分钟网格，单次最长 2 小时 |
-| 11 | 保留七个使用日期窗口 |
-| 12 | 改为每人每资源每天最多 3 笔 |
-| 13–17 | 受 A 的单次上限、网格约束；保留辅导日额度、个人冲突、原因和证据 |
-| 18 | Pending 占时段，并占用本版对应额度，不使用学生每天一小时额度 |
-| 19、21–29 | 保留待审计额度、拒绝释放、并发互斥；当天取消由最新规则禁止，历史取消申请保留审批及签到 |
-| 30–32 | 缺席释放、原额度不退、接手免次数额度及重新签到 |
-| 33 | 10:45 合法；10:46 被 A 的网格规则拒绝 |
-| 34 | 缺席唯一，警告／停权通知不重复 |
-| 35–36 | 按精确滚动 30 天；不能直接采用 B 的整日窗口和月底清零期望 |
-| 37–38 | 停权清理、保留获批特批、允许新特批 |
-| 39 | 采用已确认的下一日历月同日零点，不能普遍替换为加 30 天 |
-| 40–42 | 管理员撤销、排除误记、不恢复已取消预约 |
+| 1–3 | Sign-in, salted password hashing, and admin approval/revocation permissions; password hashes are additionally encrypted at rest |
+| 4 | Student eligibility expanded to all departments; teachers remain restricted to Team Member A's three departments |
+| 5 | Evaluated per owning department of each specific equipment item; entire room/resource booked |
+| 6 | Common rooms bookable by Students; academic support sessions bookable by Teachers |
+| 7 | Overridden by Team Member A's hard role restrictions; teachers cannot book Study/Group spaces |
+| 8 | Students cannot book academic support sessions, even via special override |
+| 9, 20 | Special overrides cannot bypass hard department restrictions |
+| 10 | Changed to 15-minute grid with a 2-hour maximum duration per booking |
+| 11 | Preserves the 7-day usage window |
+| 12 | Changed to at most 3 bookings per user per resource per day |
+| 13–17 | Governed by Team Member A's per-booking cap and grid constraints; preserves daily tutoring duration cap, personal conflicts, reasons, and evidence |
+| 18 | `Pending` bookings hold slots and count toward this release's quota; student 1-hour daily limit is not used |
+| 19, 21–29 | Preserves pending quota accounting, release on rejection, and concurrency mutual exclusion; same-day cancellation is disallowed by the latest rules, while legacy cancellation requests retain approval and check-in handling |
+| 30–32 | Release on no-show, non-refunded original quota, quota-free takeover, and fresh check-in |
+| 33 | 10:45 is valid; 10:46 is rejected by Team Member A's grid rule |
+| 34 | Unique no-show per booking; no duplicate warning/suspension notifications |
+| 35–36 | Uses an exact rolling 30-day window rather than Team Member B's full-day window and end-of-month reset |
+| 37–38 | Suspension cleanup, retention of approved special bookings, and allowance of new special override requests |
+| 39 | Uses the confirmed 00:00 UTC on the same day of the next calendar month rather than universally adding 30 days |
+| 40–42 | Admin revocation, exclusion of erroneous records, and non-restoration of cancelled bookings |
 
-本表是需求适配，不是测试通过清单。真实执行范围和结果见 VALIDATION.md。
+This table documents requirements adaptation rather than a passed-test checklist. For actual execution scope and results, see `VALIDATION.md`.
