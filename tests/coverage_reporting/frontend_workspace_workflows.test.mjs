@@ -236,7 +236,7 @@ test('A late calendar response cannot replace the newly selected space and week 
   const selected = root.querySelector('[data-resource-id="7"]');
   assert.equal(document.activeElement, selected);
   assert.match(root.querySelector('.calendar-title').textContent, /Optics Lab/);
-  assert.equal(findButton(root, '＋ New booking').disabled, true);
+  assert.equal(findButton(root, '+ New booking').disabled, true);
   first.resolve({ resource: room, events: [] });
   await initial;
   assert.equal(app.resourceState.selected.resource_id, equipment.resource_id);

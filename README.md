@@ -47,7 +47,7 @@ Start the absence-processing worker in another terminal:
 | Administrator / Other Role | admin / other |
 | Students / Staff | student-chem, teacher-chem and examples for cs, eng, math, phys, wmg and business |
 | Demo Password | DemoCampus!2026 |
-| Demo ID Cards | CARD-<username> |
+| Demo ID Cards | CARD-student-chem etc. | means CARD-<username>
 
 ## Frontend Features
 

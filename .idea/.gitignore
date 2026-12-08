@@ -1,5 +1,5 @@
-# 默认忽略的文件
+# Files ignored by default
 /shelf/
 /workspace.xml
-# 基于编辑器的 HTTP 客户端请求
+# HTTP Client Requests from Within the Editor
 /httpRequests/

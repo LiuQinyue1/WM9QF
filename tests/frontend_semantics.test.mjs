@@ -1,4 +1,4 @@
-// 窄范围 DOM 结构回归测试，不替代浏览器、屏幕阅读器或完整 WCAG 验收。
+// Narrow-scope DOM structure regression testing; this does not replace browser testing, screen reader testing, or full WCAG acceptance testing.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -7,7 +7,7 @@ import { el, field, input, button } from '../frontend/static/core.js';
 
 const elements = [];
 
-// 只模拟帮助函数所依赖的 DOM 接口；断言检查实际生成节点的标签关系和属性值。
+// Mock only the DOM interfaces that the helper functions depend on; use assertions to verify the tag relationships and attribute values ​​of the nodes actually generated.
 class Element {
   constructor(tag) { this.tagName = tag.toUpperCase(); this.nodeType = 1; this.attributes = {}; this.children = []; this.dataset = {}; elements.push(this); }
   setAttribute(name, value) { this.attributes[name] = String(value); }
@@ -42,7 +42,7 @@ globalThis.document = {
   getElementById: (id) => elements.find((node) => node.id === id) || null,
 };
 
-test('可见标签使用 for 与唯一控件 id 显式关联', () => {
+test('Labels can be explicitly associated with a unique control ID using the `for` attribute.', () => {
   const first = input('reason');
   const second = input('reason');
   const firstGroup = field('Booking reason', first);
@@ -55,7 +55,7 @@ test('可见标签使用 for 与唯一控件 id 显式关联', () => {
   assert.notEqual(first.id, second.id);
 });
 
-test('密码组 label 不包含 div 或额外的显示密码 button', () => {
+test('The password group label does not include a `div` or an additional button for displaying the password.', () => {
   const password = input('password', '', 'password');
   const toggle = button('Show password', () => {});
   const group = field('Password', el('div', { class: 'password-wrap' }, password, toggle));
@@ -66,13 +66,13 @@ test('密码组 label 不包含 div 或额外的显示密码 button', () => {
   assert.equal(toggle.getAttribute('type'), 'button');
 });
 
-test('已有 id 保留；隐藏控件不能成为字段的标签目标', () => {
+test('ID already reserved; hidden controls cannot serve as label targets for fields.', () => {
   const named = input('email', '', 'email', { id: 'account-email' });
   assert.equal(field('Email', named).children[0].getAttribute('for'), 'account-email');
   assert.throws(() => field('Internal data', input('token', '', 'hidden')), /labelable control/);
 });
 
-test('ARIA 布尔状态保留合法字符串；HTML 布尔属性不混用', () => {
+test('ARIA boolean states accept valid strings; do not conflate them with HTML boolean attributes.', () => {
   const node = el('button', { 'aria-expanded': false, 'aria-hidden': true, disabled: false });
   assert.equal(node.getAttribute('aria-expanded'), 'false');
   assert.equal(node.getAttribute('aria-hidden'), 'true');
@@ -81,7 +81,7 @@ test('ARIA 布尔状态保留合法字符串；HTML 布尔属性不混用', () =
   assert.equal(hidden.hidden, true);
 });
 
-test('业务字符串只生成文本节点，不产生嵌套交互内容或脚本', () => {
+test('Business strings generate only text nodes; they do not produce nested interactive content or scripts.', () => {
   const malicious = '<button onclick="alert(1)">unexpected</button>';
   const element = el('p', {}, malicious);
   assert.equal(element.children.length, 1);
@@ -90,7 +90,7 @@ test('业务字符串只生成文本节点，不产生嵌套交互内容或脚�
   assert.throws(() => el('div', { innerHTML: malicious }), /Unsafe/);
 });
 
-test('页面入口声明英文、UTF-8、标题与可缩放视口', async () => {
+test('Page entry declaration: English language, UTF-8 encoding, title, and scalable viewport', async () => {
   const html = await readFile(new URL('../frontend/index.html', import.meta.url), 'utf8');
   assert.match(html, /^<!doctype html>/i);
   assert.match(html, /<html\s+lang="en">/i);
@@ -101,9 +101,9 @@ test('页面入口声明英文、UTF-8、标题与可缩放视口', async () => 
   assert.doesNotMatch(html, /\son\w+\s*=|\sstyle\s*=/i);
 });
 
-test('学号 pattern 符合 HTML 的 v 模式，允许字母学号与连字符并拒绝非法字符', async () => {
+test('The student ID pattern conforms to the HTML `v` (validation) pattern; it allows for alphanumeric characters and hyphens, while rejecting invalid characters.', async () => {
   const admin = await readFile(new URL('../frontend/static/admin.js', import.meta.url), 'utf8');
-  // 取源码中的字符串字面量，不复制正则表达式，避免遗漏未来的表单变更。
+  // Extract string literals from the source code; do not copy regular expressions, so as to avoid missing any future form modifications.
   const literal = admin.match(/\bpattern:\s*('(?:\\.|[^'\\])*')/)?.[1];
   assert.ok(literal, 'The username input must keep its explicit pattern.');
   const pattern = runInNewContext(literal, Object.create(null), {timeout: 100});

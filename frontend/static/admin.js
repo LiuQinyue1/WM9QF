@@ -1,4 +1,4 @@
-/** 管理界面：所有权限、版本检查和业务判定仍由后端完成。 */
+/** Management interface: All permissions, version checks, and business logic evaluations are still handled by the backend. */
 import { el, button, field, input, select, badge, formatDateTime } from './core.js';
 
 const names = {
@@ -50,7 +50,7 @@ function actionGroup(...buttons) {
   return el('div', { class: 'row-actions' }, ...buttons);
 }
 
-// 仅允许普通网页链接，证据文件通过同源下载端点访问，不内联执行。
+// Only standard web links are permitted; evidentiary documents must be accessed via a same-origin download endpoint and may not be executed inline.
 function evidenceLink(url) {
   try {
     const parsed = new URL(url);
@@ -66,7 +66,7 @@ function detail(labelText, value) {
     el('dd', {}, value == null || value === '' ? '—' : value));
 }
 
-/** 页面内分页，刷新替换数据；错误与重试保持在原页面。 */
+/** Pagination within the page; data is replaced upon refresh; in the event of an error, the user remains on the current page with an option to retry. */
 function paginated(app, target, path, params, renderItems) {
   let items = [];
   let nextOffset = 0;
@@ -131,7 +131,7 @@ function userForm(app, item, onComplete) {
   const editing = Boolean(item);
   const user = item || { role: 'STUDENT', is_active: true };
   const school = input('school_id', user.school_id || '', 'text', {
-    // HTML pattern 使用 Unicode Sets (v) 模式，字符组中的连字符必须转义。
+    // When using the Unicode Sets (v) mode for HTML patterns, hyphens within character classes must be escaped.
     required: true, maxLength: 150, pattern: '[A-Za-z0-9][A-Za-z0-9._\\-]{0,149}',
     autoComplete: 'off',
   });
@@ -144,7 +144,7 @@ function userForm(app, item, onComplete) {
     programme.replaceChildren(el('option', {value: ''}, 'No programme assigned'), ...choices.map(item => el('option', {value: String(item.programme_id)}, `${item.programme_code} · ${item.programme_name}${item.is_active ? '' : ' (inactive)'}`)));
     programme.value = choices.some(item => String(item.programme_id) === String(selection)) ? String(selection) : '';
     department.required = ['STUDENT', 'TEACHER'].includes(role.value);
-    // 旧数据未分配专业时可先修改其他字段；新建学生或改变院系必须明确专业。
+    // For existing records where no major has been assigned, other fields may be modified; however, when creating a new student record or changing a student's department, a major must be specified.
     const unchangedLegacyStudent = editing && user.role === 'STUDENT' && !user.programme_id && department.value === String(user.department_id ?? '');
     programme.required = role.value === 'STUDENT' && !unchangedLegacyStudent;
   };
@@ -179,7 +179,7 @@ function userForm(app, item, onComplete) {
       const programmeId = programme.value ? Number(programme.value) : null;
       if (programme.required && !programmeId) throw new Error('Choose a programme for this student.');
       if (!editing || programmeId !== (user.programme_id ?? null)) payload.programme_id = programmeId;
-      // 密码不能 trim；空白可能是用户选择的密码字符。
+      // Passwords should not be trimmed; whitespace might be a character chosen by the user for their password.
       const password = String(new FormData(form).get('password') || '');
       if ((password || !editing) && (Array.from(password).length < 8 || Array.from(password).length > 32)) throw new Error('Passwords must contain 8–32 characters.');
       if (password) payload.password = password;
@@ -188,7 +188,7 @@ function userForm(app, item, onComplete) {
       if (editing) payload.version = user.version;
       await app.api.write(editing ? `/api/users/${user.user_id}` : '/api/users', { method: editing ? 'PATCH' : 'POST', body: payload });
       app.toast(editing ? 'Account updated.' : 'Account created.');
-      // 自己的角色或密码变更会影响当前会话，重新读取身份并重建导航。
+      // Changes to your role or password will affect the current session, requiring your identity to be re-read and the navigation to be rebuilt.
       if (ownAccount && typeof app.start === 'function') await app.start();
       else await onComplete();
     },
@@ -222,7 +222,7 @@ function resourceForm(app, item, onComplete) {
         capacity: Number(valueOf(form, 'capacity')), location: valueOf(form, 'location'),
       };
       if (payload.type_code === 'SPECIALIST_EQUIPMENT' && !payload.department_id) throw new Error('Choose the department allowed to book this equipment.');
-      // 后端在收到访问规则字段时检查占用；只提交真正变化的字段，避免误拦截名称修改。
+      // The backend checks for conflicts when receiving access rule fields; only fields that have actually changed should be submitted, to prevent name modifications from being inadvertently blocked.
       if (editing) payload = {
         ...Object.fromEntries(Object.entries(payload).filter(([key, value]) => value !== resource[key])),
         version: resource.version,
@@ -473,7 +473,7 @@ async function renderAnalytics(app, root) {
   await load();
 }
 
-/** 管理路由统一入口；课程目录和个人缺席记录也向普通用户开放。 */
+/** A unified entry point manages routing; the course catalog and individual absence records are also accessible to regular users. */
 export async function renderAdmin(app, section) {
   const root = el('div', { class: 'admin-page' });
   app.content.replaceChildren(root);

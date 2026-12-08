@@ -1,4 +1,4 @@
-// 预约、通知与个人资料页。所有日期固定按 UTC 显示和提交。
+// Appointments, notifications, and profile pages. All dates are consistently displayed and submitted in UTC.
 import {el, button, field, input, select, badge, formatDate, formatTime, formatDateTime, label} from './core.js';
 
 const utcDay = seconds => new Date(seconds * 1000).toISOString().slice(0, 10);
@@ -9,7 +9,7 @@ const detail = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, v
 const safeAction = (app, work) => async () => {
   try { await work(); } catch (error) { app.toast(error.message, 'error'); }
 };
-// 读取开始时固定账户和页面代次；切页、退出或重新登录后丢弃旧响应。
+// Capture the account and page generation/version at the start of a read operation; discard old responses following page navigation, exit, or re-login.
 const currentView = app => {
   const userId = app.user?.user_id;
   const generation = app.generation;
@@ -24,7 +24,7 @@ function safeLink(value, text) {
   } catch { return el('span', {}, value); }
 }
 
-// 通用分页器：请求结束时检查页面仍存在，避免切页后旧响应覆盖新页面。
+// Generic Paginator: Verify that the page still exists when a request completes, preventing an outdated response from overwriting the current page after a page change.
 function paged(app, root, list, endpoint, params, renderItem, emptyMessage) {
   let offset = 0;
   let count = 0;
@@ -150,8 +150,8 @@ export async function openBooking(app, resource, options = {}) {
       if (isCurrent()) app.toast(result.booking_status === 'PENDING' ? 'Request submitted for approval.' : booking ? 'Booking updated.' : 'Your booking is confirmed.');
     } catch (error) {
       if (error.uncertain) {
-        // 网络结果不确定时冻结输入，保留原载荷交由 ApiClient 复用原幂等键。
-        // 即使预约开始时间已到，也允许再次查询原操作的回执。
+        // Freeze input when the network outcome is uncertain; retain the original payload so that the ApiClient can reuse the existing idempotency key.
+        // Allow subsequent queries for the result of the original operation, even if the scheduled start time has already passed.
         unconfirmedPayload = payload;
         if (!originalDisabledStates) originalDisabledStates = [...content.querySelectorAll('input, textarea, select')].map(control => [control, control.disabled]);
         originalDisabledStates.forEach(([control]) => { control.disabled = true; });
@@ -183,7 +183,7 @@ export async function openBooking(app, resource, options = {}) {
       const payload = {booking_reason: reason};
       if (booking) {
         payload.version = booking.version;
-        // 当天预约、特批和接手预约只发送原因，不能借编辑绕过取消限制。
+        // For same-day appointments, specially approved appointments, and transferred appointments, only the reason for the appointment may be submitted; the editing function cannot be used to bypass cancellation restrictions.
         if (!fixedTime) Object.assign(payload, {resource_id: resource.resource_id, start_at: start, end_at: end});
       } else {
         Object.assign(payload, {resource_id: resource.resource_id, start_at: start, end_at: end, is_special: specialInput.checked});
@@ -350,10 +350,10 @@ export async function renderNotifications(app) {
   }, 'You are all caught up. No notifications yet.');
 }
 
-// 普通改密弹窗和首次登录页面共用字段与提交逻辑；此函数不创建 form。
+// The standard password-change pop-up and the first-login page share the same fields and submission logic; this function does not create a form.
 function passwordEditor(app, user, isCurrent) {
   const passwordField = (name, text, autocomplete) => {
-    // HTML minlength/maxlength 按 UTF-16 计数；改用 Unicode 码点校验，与后端一致。
+    // HTML `minlength`/`maxlength` attributes count based on UTF-16 code units; switch to validation using Unicode code points to ensure consistency with the backend.
     const control = input(name, '', 'password', {required: true, autocomplete, spellcheck: 'false', autocapitalize: 'none', 'aria-invalid': 'false'});
     const toggle = button('Show', () => {
       const visible = control.type === 'password';
@@ -456,7 +456,7 @@ async function openPasswordChange(app, user, isCurrent) {
       onSubmit: editor.send,
     });
   } finally {
-    // 取消、Esc、切页或成功关闭时都清除保留在控件对象中的密码。
+    // Clear the password stored within the control object upon cancellation, pressing the Esc key, navigating to another page, or successful closure.
     editor.clear();
   }
   if (changed && isCurrent()) app.passwordChanged();
@@ -497,7 +497,7 @@ function renderRequiredPassword(app, root, user, isCurrent) {
     el('div', {class: 'password-identity'}, el('strong', {}, user.user_name),
       el('span', {}, `${user.school_id} · ${user.programme_name || 'Programme not assigned'}`)),
     form);
-  // DOM 被账户切换/退出移除时清理密码；测试或旧环境没有观察器时仍靠成功/关闭清理。
+  // Clear passwords when the DOM is removed due to account switching or sign-out; in test or legacy environments where observers are unavailable, rely on successful completion or closure to trigger the cleanup.
   if (typeof MutationObserver !== 'undefined') {
     const observer = new MutationObserver(() => {
       if (!root.isConnected) { editor.clear(); observer.disconnect(); }
@@ -529,7 +529,7 @@ export async function renderAccount(app) {
     el('div', {class: 'account-security-copy'}, el('h2', {}, 'Account security'), el('p', {class: 'muted'}, 'Keep your account private with a unique password. You can update it here at any time.')),
     change));
   root.append(el('div', {class: 'notice'}, el('strong', {}, 'Attendance matters'), el('p', {}, 'Check in within your booking window and check out when finished. Two valid no-shows within a rolling 30-day period can suspend normal booking access. An administrator can review an incorrectly recorded absence.')));
-  // 管理员的缺席接口返回全体用户，因此个人页面显式标记范围。
+  // When no administrator is present, the API returns all users; therefore, the scope is explicitly indicated on the personal page.
   root.append(el('h2', {}, user.role === 'ADMIN' ? 'All attendance records' : 'My attendance records'));
   const list = el('div', {class: 'stack'});
   root.append(list);

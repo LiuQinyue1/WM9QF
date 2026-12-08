@@ -1,4 +1,4 @@
-// 共用 API 客户端：会话、CSRF、版本冲突及幂等重试均保留后端语义。
+// Shared API Client: Sessions, CSRF, version conflicts, and idempotent retries all preserve backend semantics.
 export class ApiError extends Error {
   constructor(message, { status = 0, code = 'REQUEST_FAILED', uncertain = false, retryAfter = null } = {}) {
     super(message);
@@ -34,7 +34,7 @@ export class ApiClient {
   }
 
   setSession(token) {
-    // 身份切换使旧请求失效，旧账号的重试不得使用新账号的会话。
+    // Switching identities invalidates existing requests; retries for an old account must not use the session associated with a new account.
     this.sessionEpoch++;
     this.csrf = token || '';
     this.pending.clear();
@@ -61,7 +61,7 @@ export class ApiClient {
     const useKey = idempotent && !['/api/auth/login', '/api/auth/logout'].includes(path);
     const payload = canonical(body);
     const fingerprint = `${method} ${path}\n${payload}`;
-    // 模糊失败后，同一次提交仍沿用原键；并行双击共享同一 Promise。
+    // If a blur event fails, the original key is retained for the same submission; concurrent double-clicks share the same Promise.
     let entry = useKey ? this.pending.get(fingerprint) : null;
     if (entry?.promise) return entry.promise;
     if (!entry) entry = { key: useKey ? newKey() : null, payload, promise: null };
@@ -86,7 +86,7 @@ export class ApiClient {
   }
 
   async _request(path, { method, body, key } = {}) {
-    // 仅接受本站 API，避免把会话操作或 CSRF token 发向第三方。
+    // Only use this site’s own API; avoid sending session operations or CSRF tokens to third parties.
     if (!/^\/api\/[a-zA-Z0-9/?&=._%+\-]*$/.test(path) || path.includes('://')) {
       throw new ApiError('Invalid API address.');
     }
@@ -156,12 +156,12 @@ export class ApiClient {
   }
 }
 
-// 所有业务文字通过文本节点写入，不解释 HTML。
+// All business-related text is rendered via text nodes; HTML is not interpreted.
 export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs || {})) {
     if (value === null || value === undefined) continue;
-    // ARIA 使用字符串 true/false；不同于 HTML 的 checked、hidden 等布尔属性。
+    // ARIA uses the strings "true" and "false"—unlike HTML’s boolean attributes, such as `checked` or `hidden`.
     if (key.startsWith('aria-')) node.setAttribute(key, String(value));
     else if (value === false) continue;
     else if (/^on/i.test(key)) {
@@ -185,7 +185,7 @@ export function button(text, onClick, className = 'btn') {
 
 let fieldSequence = 0;
 export function field(text, control) {
-  // 显式关联标签。包装容器可包含密码显示按钮，但按钮不会成为 label 的后代。
+  // Explicitly associated labels. A wrapper container may include a "show password" button, but that button must not be a descendant of the `<label>` element.
   const selector = 'input:not([type="hidden"]), select, textarea, meter, progress, output';
   const target = control.matches(selector) ? control : control.querySelector(selector);
   if (!target) throw new Error('A form field requires a labelable control.');

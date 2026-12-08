@@ -1,4 +1,4 @@
-// 执行真实 dialog 方法的 DOM 单元测试；不代替浏览器原生焦点圈定或键盘验收。
+// Perform DOM unit tests for the actual dialog methods; this does not replace browser-native focus indication or keyboard-based validation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {CampusApp} from '../frontend/static/app.js';
@@ -79,7 +79,7 @@ function fixture(options = {}) {
   return {main, trigger, hidden, disabled, current, content, result, dialog, form, submit: form.querySelector('button[type="submit"]')};
 }
 
-test('弹窗标题和描述关联实际节点，跳过隐藏与禁用输入框并恢复关闭前焦点', async () => {
+test('Link the modal title and description to the actual nodes; skip hidden or disabled input fields, and restore focus to the element that held it before the modal was closed.', async () => {
   const state = fixture();
   assert.equal(document.getElementById(state.dialog.getAttribute('aria-labelledby')).textContent, 'Change password');
   assert.equal(document.getElementById(state.dialog.getAttribute('aria-describedby')).textContent, 'Update your account password.');
@@ -93,7 +93,7 @@ test('弹窗标题和描述关联实际节点，跳过隐藏与禁用输入框�
   assert.equal(document.activeElement, state.trigger);
 });
 
-test('取消事件关闭弹窗；原入口已移除时焦点返回正文', async () => {
+test('Close the pop-up upon a cancel event; return focus to the main content if the original entry point has been removed.', async () => {
   const state = fixture();
   state.trigger.remove();
   const event = await state.dialog.emit('cancel');
@@ -102,7 +102,7 @@ test('取消事件关闭弹窗；原入口已移除时焦点返回正文', async
   assert.equal(document.activeElement, state.main);
 });
 
-test('保存期间标记 busy、阻止重复提交及取消；成功后返回 true', async () => {
+test('Mark as 'busy' during the save process to prevent duplicate submissions or cancellations; return 'true' upon success.', async () => {
   let release;
   let submissions = 0;
   const pending = new Promise(resolve => { release = resolve; });
@@ -123,7 +123,7 @@ test('保存期间标记 busy、阻止重复提交及取消；成功后返回 tr
   assert.equal(document.activeElement, state.trigger);
 });
 
-test('错误聚焦发生在按钮恢复后，失败保留弹窗并允许修正重试', async () => {
+test('If an error occurs, the focus is set to the button once it becomes active again; the modal remains open, allowing the user to make corrections and retry.', async () => {
   let fail = true;
   const state = fixture({onSubmit: async () => {
     if (fail) throw Object.assign(new Error('Your current password is incorrect.'), {focusTarget: state.current});
@@ -142,7 +142,7 @@ test('错误聚焦发生在按钮恢复后，失败保留弹窗并允许修正�
   assert.equal(await state.result, true);
 });
 
-test('非字段错误聚焦提示；只读弹窗聚焦标题且没有保存按钮', async () => {
+test('Focus-based error highlighting for non-field-specific errors; read-only modal focuses on the title and contains no "Save" button.', async () => {
   const state = fixture({onSubmit: async () => { throw new Error('The service is unavailable.'); }});
   await state.form.emit('submit');
   assert.equal(document.activeElement, state.form.querySelector('[role="alert"]'));

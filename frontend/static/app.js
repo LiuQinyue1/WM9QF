@@ -4,7 +4,7 @@ import {renderBookings, renderNotifications, renderAccount, openBooking} from '.
 
 let dialogSequence = 0;
 
-// 页面和 API 同源；身份、资源权限、时间与并发冲突始终由后端最终判断。
+// The page and the API share the same origin; the backend serves as the ultimate authority for determining identity, resource permissions, and resolving conflicts related to timing or concurrency.
 const TYPES = {
   STUDY_ROOM: ['Study rooms', 'room'], COMPUTER_LAB: ['Computer labs', 'computer'],
   GROUP_WORK: ['Group spaces', 'group'], SPECIALIST_EQUIPMENT: ['Specialist equipment', 'equipment'],
@@ -40,7 +40,7 @@ function utcDay(seconds=Date.now()/1000) { return new Date(seconds*1000).toISOSt
 function monday(date=utcDay()) {const d=new Date(`${date}T00:00:00Z`);d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.getTime()/1000;}
 function errorPanel(error,retry) {return el('div',{class:'panel empty error-state'},el('h3',{},'We couldn’t load this page'),el('p',{},error.message),button('Try again',retry,'btn btn-primary'));}
 
-// “今天”只属于日期标题；格子的状态只由占用、权限与当前时间决定。
+// "Today" applies only to the date header; the state of a cell is determined solely by its occupancy, permissions, and the current time.
 export function calendarSlotState(slot, event, canBook, now) {
   const past=slot<=now;
   const colour=event ? (['reserved','occupied','unavailable'].includes(event.colour) ? event.colour : 'unavailable') : past ? 'past' : canBook ? 'free' : 'blocked';
@@ -101,7 +101,7 @@ export class CampusApp {
   brand(){return el('a',{class:'brand',href:'#resources'},el('span',{class:'brand-symbol'},icon('room')),el('span',{},'campus',el('strong',{},'booking')));}
   async enter() {
     const userId=this.user?.user_id;const generation=this.generation;
-    // 临时密码账号仅可改密或退出，不先请求被服务器禁止的业务目录。
+    // Accounts using a temporary password are restricted to changing the password or logging out; they may not initiate requests for service categories prohibited by the server.
     const catalog=this.user.must_change_password ? {departments:[],programmes:[],resource_types:[]} : await this.api.get('/api/catalog');
     if(this.user?.user_id!==userId || generation!==this.generation)return;
     this.catalog=catalog;this.buildShell();await this.renderRoute();
@@ -193,7 +193,7 @@ export class CampusApp {
         if(!current()||id!==calendarId)return;
         resource=data.resource;state.selected=resource;state.items=state.items.map(item=>item.resource_id===resource.resource_id?resource:item);renderList();
         const name=el('div',{},el('span',{class:'eyebrow'},TYPES[resource.type_code]?.[0]||label(resource.type_code)),el('h2',{},resource.resource_name),el('p',{class:'resource-subtitle'},resource.location||'Campus',el('span',{},' · '),`${resource.capacity} capacity`));
-        const newBooking=button('＋ New booking',()=>this.beginBooking(resource),'btn btn-primary');newBooking.disabled=!resource.can_book;
+        const newBooking=button('+ New booking',()=>this.beginBooking(resource),'btn btn-primary');newBooking.disabled=!resource.can_book;
         const previous=button('‹',()=>{state.week-=7*86400;renderCalendar('previous');},'icon-button');previous.setAttribute('aria-label','Previous week');previous.dataset.calendarControl='previous';
         const next=button('›',()=>{state.week+=7*86400;renderCalendar('next');},'icon-button');next.setAttribute('aria-label','Next week');next.dataset.calendarControl='next';
         const today=button('Today',()=>{state.week=monday();renderCalendar('today');},'btn btn-small');today.dataset.calendarControl='today';

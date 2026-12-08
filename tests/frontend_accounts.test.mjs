@@ -1,4 +1,4 @@
-// 执行实际页面事件，验证提交载荷、权限提示和 Unicode 密码长度；不替代浏览器验收。
+// Execute actual page events to validate submission payloads, permission prompts, and Unicode password lengths; this does not replace browser-based acceptance testing.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { el } from '../frontend/static/core.js';
@@ -42,7 +42,7 @@ function application(user = student, records = {}) {
   return app;
 }
 
-test('强制改密页显示专业、显式标签和自动填充语义，不请求受限业务接口', async () => {
+test('The mandatory password-change page displays professional, explicit labels and includes semantic markup for auto-fill; it does not make requests to restricted business APIs.', async () => {
   const app = application();
   app.catalog = {departments: [], programmes: []};
   await renderAccount(app);
@@ -66,7 +66,7 @@ test('强制改密页显示专业、显式标签和自动填充语义，不请�
   assert.equal(toggle.getAttribute('aria-pressed'), 'true');
 });
 
-test('Unicode 密码按码点计算，成功后清空密码并本地退出，不发送额外 logout', async () => {
+test('The Unicode password is calculated based on code points; upon success, the password is cleared and the session is terminated locally—no additional logout request is sent.', async () => {
   const app = application();
   await renderAccount(app);
   get(app.content, 'current_password').value = 'Original password';
@@ -83,7 +83,7 @@ test('Unicode 密码按码点计算，成功后清空密码并本地退出，不
   assert.equal(get(app.content, 'current_password').value, '');
 });
 
-test('密码长度、确认密码与当前密码检查阻止无效提交', async () => {
+test('Checks on password length, password confirmation, and the current password prevent invalid submissions.', async () => {
   for (const [password, confirmation, message] of [
     ['short', 'short', /8–32 characters/],
     ['🔐'.repeat(33), '🔐'.repeat(33), /8–32 characters/],
@@ -106,7 +106,7 @@ test('密码长度、确认密码与当前密码检查阻止无效提交', async
   }
 });
 
-test('普通个人页只显示安全入口；弹窗无嵌套表单，取消后清空密码', async () => {
+test('Standard personal pages display only the secure entry point; pop-ups contain no nested forms, and the password field is cleared upon cancellation.', async () => {
   const app = application({...student, must_change_password: false});
   await renderAccount(app);
   assert.equal(app.content.querySelectorAll('form').length, 0);
@@ -131,7 +131,7 @@ test('普通个人页只显示安全入口；弹窗无嵌套表单，取消后�
   assert.equal(app.passwordChangedCount, undefined);
 });
 
-test('弹窗将服务端旧密码错误关联到字段；修正成功后关闭并重新登录', async () => {
+test('The pop-up links an "incorrect old password" error—returned by the server—to the specific input field; once the error is corrected, the pop-up closes and the user must log in again.', async () => {
   const app = application({...student, must_change_password: false});
   await renderAccount(app);
   const opening = findButton(app.content, 'Change password').emit('click');
@@ -166,7 +166,7 @@ test('弹窗将服务端旧密码错误关联到字段；修正成功后关闭�
   assert.deepEqual(app.writes.map(item => item.path), ['/api/auth/change-password']);
 });
 
-test('账户或页面变化后，旧弹窗不能提交密码也不能注销新账户', async () => {
+test('After an account or page change, the old pop-up window can neither submit a password nor log out the new account.', async () => {
   const app = application({...student, must_change_password: false});
   await renderAccount(app);
   const opening = findButton(app.content, 'Change password').emit('click');
@@ -180,7 +180,7 @@ test('账户或页面变化后，旧弹窗不能提交密码也不能注销新�
   assert.equal(app.passwordChangedCount, undefined);
 });
 
-test('强制改密页的原生必填错误有字段状态，输入修正后清除错误', async () => {
+test('The native "required" validation errors on the mandatory password-change page are tied to the field state; once the input is corrected, the error is cleared.', async () => {
   const app = application();
   await renderAccount(app);
   const current = get(app.content, 'current_password');
@@ -194,7 +194,7 @@ test('强制改密页的原生必填错误有字段状态，输入修正后清�
   assert.equal(document.getElementById(`${current.id}-error`).hidden, true);
 });
 
-test('新学生按院系选择专业；提交真实 programme_id 并保留字母学号', async () => {
+test('New students select their majors by department; submit the correct `programme_id` and retain the alphanumeric student ID.', async () => {
   const app = application({...student, role: 'ADMIN', must_change_password: false});
   await renderAdmin(app, 'users');
   await findButton(app.content, 'Create account').emit('click');
@@ -214,7 +214,7 @@ test('新学生按院系选择专业；提交真实 programme_id 并保留字母
   assert.deepEqual(programme.children.map(option => option.value), ['', '21']);
 });
 
-test('旧学生未分配专业时仍可修改姓名，不发送未变的空专业字段', async () => {
+test('Students who have not yet been assigned a major may still modify their names; empty major fields that remain unchanged will not be sent.', async () => {
   const legacy = {...student, user_id: 2, programme_id: null, programme_name: null, must_change_password: false, version: 1};
   const app = application({...student, role: 'ADMIN'}, {'/api/users': [legacy]});
   await renderAdmin(app, 'users');
@@ -226,7 +226,7 @@ test('旧学生未分配专业时仍可修改姓名，不发送未变的空专�
   assert.equal(Object.hasOwn(app.writes[0].body, 'programme_id'), false);
 });
 
-test('课程可关联多个专业，修改复选框后提交完整专业集合', async () => {
+test('A course can be associated with multiple majors; submit the complete set of majors after modifying the checkboxes.', async () => {
   const course = {course_id: 9, course_code: 'EX101', course_name: 'Shared module', is_active: true, programme_ids: [11, 21], programme_names: ['Computer Science BSc', 'Applied AI MSc'], version: 2};
   const app = application({...student, role: 'ADMIN'}, {'/api/courses': [course]});
   await renderAdmin(app, 'courses');
@@ -239,7 +239,7 @@ test('课程可关联多个专业，修改复选框后提交完整专业集合',
   assert.deepEqual(app.writes[0].body.programme_ids, [11]);
 });
 
-test('当天预约编辑仅发送原因与版本，不携带时间或资源字段', async () => {
+test('For same-day appointment edits, only the reason and version are sent; time or resource fields are not included.', async () => {
   const app = application({...student, must_change_password: false});
   const today = new Date().toISOString().slice(0, 10);
   const booking = {booking_id: 7, start_at: Date.parse(`${today}T09:00:00Z`) / 1000, end_at: Date.parse(`${today}T10:00:00Z`) / 1000, booking_reason: 'Original reason', time_editable: false, version: 4};
@@ -250,7 +250,7 @@ test('当天预约编辑仅发送原因与版本，不携带时间或资源字�
   assert.deepEqual(app.writes[0].body, {booking_reason: 'Updated reason', version: 4});
 });
 
-test('签到后过早签退显示开放时间，按钮严格遵守服务器 actions', async () => {
+test('If a user attempts to sign out too soon after signing in, the system will display the permitted operating hours; the button’s behavior strictly adheres to server-side actions.', async () => {
   const now = Math.floor(Date.now() / 1000);
   const booking = {booking_id: 7, resource_name: 'Room', type_code: 'STUDY_ROOM', booking_status: 'CHECKED_IN', start_at: now - 60, end_at: now + 3600, checkin_at: now - 30, checkout_available_at: now + 1800, actions: []};
   const app = application({...student, must_change_password: false}, {'/api/bookings': [booking]});

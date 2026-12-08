@@ -1,7 +1,7 @@
-// 浏览器验收使用纯虚构 API 数据；拦截全部请求，不连接真实数据库或外网。
-// 运行：node tests/frontend_browser_audit.mjs
-// 非标准依赖位置可设置 PLAYWRIGHT_MODULE；浏览器可设置 CAMPUS_BROWSER_EXECUTABLE。
-// 此脚本的 DOM 检查不等同于 Nu HTML Checker 或完整 WCAG 合规认证。
+// Browser-based audits use purely synthetic API data; all requests are intercepted, with no connections to actual databases or external networks.
+// To run: node tests/frontend_browser_audit.mjs
+// Use the PLAYWRIGHT_MODULE environment variable for non-standard dependency locations, and CAMPUS_BROWSER_EXECUTABLE to specify a browser executable.
+// The DOM checks performed by this script are not equivalent to the Nu HTML Checker or a full WCAG compliance certification.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
@@ -60,7 +60,7 @@ async function contextFor(user, width = 1440) {
     if (path === '/api/auth/csrf') return reply({csrf_token: 'synthetic-test-token'});
     if (path === '/api/auth/me') return state.user ? reply({user: state.user, csrf_token: 'synthetic-test-token'}) : reply({code: 'AUTH_REQUIRED', message: 'Sign in to continue.'}, 401);
     if (request.method() !== 'GET') {
-      // 仅记录路径及次数，不将密码输入写进验收报告。
+      // Only the path and number of attempts are recorded; password entries are not included in the acceptance report.
       state.writes.push(path);
       if (path === '/api/auth/change-password') { state.user = null; return reply({password_changed: true, reauthenticate: true}); }
       if (path === '/api/auth/logout') { state.user = null; return reply({logged_out: true}); }
