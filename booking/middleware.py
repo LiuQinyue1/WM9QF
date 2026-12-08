@@ -1,4 +1,4 @@
-"""请求边界：CSRF、限流、来源校验及统一的安全错误响应。"""
+"""Request boundary protections: CSRF validation, rate limiting, origin checks, and unified security error responses."""
 
 import hashlib
 import ipaddress
@@ -75,7 +75,7 @@ def _redis(url):
 
 
 def limit(key, maximum, seconds):
-    """Redis 中的计数与有效期原子更新；本地后备仅用于单进程演示。"""
+    """Atomically update counters and expiration in Redis; local fallback is intended only for single-process demonstrations."""
     if not getattr(settings, "RATE_LIMITS_ENABLED", True):
         return
     digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
@@ -105,7 +105,7 @@ def limit(key, maximum, seconds):
                     if expiry <= now:
                         _LOCAL_LIMITS.pop(old_key, None)
                 if len(_LOCAL_LIMITS) > 10000:
-                    # 不淘汰仍生效的计数，否则攻击者可刷不同账号重置额度。
+                    # Do not evict active counters; otherwise an attacker could rotate accounts to reset rate-limit quotas.
                     _LOCAL_LIMITS.pop(digest, None)
                     raise AppError(503, "RATE_LIMIT_UNAVAILABLE", "Request protection is temporarily busy.")
     if count > maximum:
@@ -113,7 +113,7 @@ def limit(key, maximum, seconds):
 
 
 def clear_local_limits():
-    """测试清理本地计数，不涉及生产共享缓存。"""
+    """Testing the clearing of local counters; does not affect the production shared cache."""
     with _LIMIT_LOCK:
         _LOCAL_LIMITS.clear()
 
@@ -144,12 +144,12 @@ def login_limits(request, identifier):
     window = getattr(settings, "LOGIN_RATE_WINDOW", 300)
     maximum = getattr(settings, "LOGIN_RATE_LIMIT", 8)
     limit("login:ip:" + client_ip(request), maximum * 4, window)
-    # 账号维度不绑定 IP，切换 IP 也不能无限尝试同一账号。
+    # Account-level limits are independent of IP addresses, preventing unlimited attempts by switching IPs.
     limit("login:account:" + identifier.strip().casefold(), maximum, window)
 
 
 def password_change_limits(request, user_id):
-    """已登录的旧密码验证也限速，不能借改密接口绕过登录限流。"""
+    """Rate-limit verification of the current password as well, preventing abuse of the password-change endpoint to bypass login limits."""
     window = getattr(settings, "LOGIN_RATE_WINDOW", 300)
     maximum = getattr(settings, "LOGIN_RATE_LIMIT", 8)
     limit("password-change:ip:" + client_ip(request), maximum * 4, window)
@@ -180,7 +180,7 @@ def validate_origin(request):
 
 
 class TrustedProxyMiddleware(MiddlewareMixin):
-    """必须置于 SecurityMiddleware 之前，非受信入口不能伪造 HTTPS。"""
+    """Must run before SecurityMiddleware; untrusted entry points must not be allowed to spoof HTTPS."""
 
     def process_request(self, request):
         trusted = False
@@ -258,7 +258,7 @@ class ApiMiddleware(MiddlewareMixin):
             "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         )
         if getattr(response, "campus_frontend_document", False):
-            # 静态前端不需要内联 JavaScript / CSS，也不允许访问第三方服务。
+            # The static frontend does not require inline JavaScript/CSS and must not access third-party services.
             response["Content-Security-Policy"] = (
                 "default-src 'none'; script-src 'self'; style-src 'self'; "
                 "connect-src 'self'; img-src 'self' data:; font-src 'self'; "

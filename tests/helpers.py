@@ -1,4 +1,4 @@
-"""隔离测试夹具；所有时间固定为 UTC，不依赖演示数据库。"""
+"""Isolated test fixtures; all times are fixed to UTC and do not depend on the demo database."""
 
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4

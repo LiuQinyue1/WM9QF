@@ -1,4 +1,4 @@
-"""API 保留无尾斜杠风格；教务目录与预约占用分离。"""
+"""The API maintains a trailing-slash-free style; the academic catalog is separated from appointment-based reservations."""
 
 from django.urls import path
 

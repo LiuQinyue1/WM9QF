@@ -1,4 +1,4 @@
-"""服务共用的输入、锁与额度检查；所有查询使用 ORM 参数绑定。"""
+"""Input, lock, and quota checks shared across services; all queries utilize ORM parameter binding."""
 
 from datetime import datetime, time, timedelta, timezone
 from functools import wraps
@@ -100,7 +100,7 @@ def lock_resource(identifier):
 
 
 def lock_booking(actor, identifier, *, resource_id=None):
-    """先锁责任人，再按编号锁资源，最后锁预约；责任人不可被修改。"""
+    """First, lock the responsible person; next, lock the resource by its ID; finally, lock the reservation. The responsible person cannot be modified."""
     identifier = integer(identifier, "booking_id")
     owner_id = Booking.objects.filter(pk=identifier).values_list("owner_id", flat=True).first()
     if owner_id is None:

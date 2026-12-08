@@ -1,4 +1,4 @@
-"""持久化模型；敏感字段透明加密，业务约束同时在数据库兜底。"""
+"""Persistent data models; sensitive fields are transparently encrypted, while business constraints are enforced at the database level."""
 
 import re
 
@@ -26,7 +26,7 @@ class Department(models.Model):
 
 
 class Programme(models.Model):
-    """专业与院系分开；课程可被多个专业共享。"""
+    """Programmes are separate from departments; a course may be shared across multiple programmes."""
 
     code = models.CharField(max_length=40, unique=True)
     name = models.CharField(max_length=160)

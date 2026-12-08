@@ -1,4 +1,4 @@
-"""显式列出可返回字段，避免新增模型字段时泄露密码或刷卡凭据。"""
+"""Explicitly define all serializable fields to prevent newly added model attributes from exposing passwords or card credentials."""
 
 from datetime import timedelta
 
@@ -66,7 +66,7 @@ def course_data(course):
 
 
 def booking_data(booking, actor):
-    # 调用方也必须限制查询范围，序列化器再做一次纵深检查。
+    # Callers must restrict query scope; the serializer performs an additional defense-in-depth validation.
     if booking.owner_id != actor.pk and actor.role != "ADMIN":
         from .errors import AppError
 

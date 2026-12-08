@@ -1,4 +1,4 @@
-"""验证页面托管边界与真实会话下的主要前端操作链。"""
+"""Verify the primary front-end operation chains within the page hosting boundaries and under actual session conditions."""
 
 import re
 from unittest.mock import patch

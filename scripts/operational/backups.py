@@ -1,4 +1,4 @@
-"""一致快照与流式 AES-GCM 备份；认证成功前绝不修改恢复目标。"""
+"""Consistent snapshots and streaming AES-GCM backups; the recovery target is never modified until authentication succeeds."""
 
 import base64
 import json

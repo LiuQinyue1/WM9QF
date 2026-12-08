@@ -1,4 +1,4 @@
-"""生成仅用于本机开发的 CA 和服务器证书；私钥权限为 0600。"""
+"""Generate a CA and a server certificate for local development only; set private key permissions to 0600."""
 
 from datetime import datetime, timedelta, timezone
 from ipaddress import ip_address

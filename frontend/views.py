@@ -1,4 +1,4 @@
-"""显式提供前端入口和静态文件；不依赖 DEBUG 或开发静态服务器。"""
+"""Explicitly provide a frontend entry point and static files; do not rely on `DEBUG` mode or a development static server."""
 
 from pathlib import Path
 
@@ -8,7 +8,7 @@ from booking.middleware import failure
 
 FRONTEND_DIR = Path(__file__).resolve().parent
 
-# 只接受这些确切文件名，不能通过 URL 读取数据库、密钥或其他源码。
+# Only these specific filenames are accepted; it is not possible to read databases, secret keys, or other source code via URL.
 ASSET_TYPES = {
     "app.js": "text/javascript; charset=utf-8",
     "core.js": "text/javascript; charset=utf-8",
@@ -32,7 +32,7 @@ def _file(request, filename, content_type):
 
 def index(request):
     response = _file(request, FRONTEND_DIR / "index.html", "text/html; charset=utf-8")
-    # 仅这一可信 HTML 入口允许加载同源脚本；API 保留原有最严格 CSP。
+    # Only this trusted HTML entry point allows the loading of same-origin scripts; the API retains its original, strictest CSP.
     if response.status_code == 200:
         response.campus_frontend_document = True
     return response

@@ -1,4 +1,4 @@
-"""重启前检查数据库与迁移状态；修复操作需显式指定。"""
+"""Check the database and migration status before restarting; repair operations must be explicitly specified."""
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
@@ -47,7 +47,7 @@ class Command(BaseCommand):
                         raise CommandError("Booking exclusion constraints are missing.")
             from booking.models import Booking, User
 
-            # 读取加密字段会验证配置密钥；只报告编号，不输出敏感内容。
+            # Reading an encrypted field triggers verification of the configured key; only an identifier is reported, with no sensitive content being output.
             User.objects.values_list("password", flat=True).first()
             for identifier, start, end in Booking.objects.values_list("id", "start_at", "end_at").iterator(
                 chunk_size=1000

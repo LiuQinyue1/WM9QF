@@ -1,4 +1,4 @@
-"""UTC 后端配置；生产环境缺少密钥、PostgreSQL 或 Redis 时拒绝启动。"""
+"""UTC backend configuration; refuses to start if secret keys, PostgreSQL, or Redis are missing in the production environment."""
 
 import base64
 import json
@@ -26,7 +26,7 @@ DEBUG = flag("DJANGO_DEBUG", False)
 if APP_PRODUCTION and DEBUG:
     raise ImproperlyConfigured("Production must not enable DJANGO_DEBUG.")
 
-# 本地密钥不进入代码包；生产密钥必须由环境或外部 secret manager 提供。
+# Local keys must not be included in the code package; production keys must be provided via the environment or an external secret manager.
 local_keys = {}
 if not APP_PRODUCTION:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -48,7 +48,7 @@ if not APP_PRODUCTION:
         try:
             os.link(temporary_key, key_file)
         except FileExistsError:
-            pass  # 另一进程已完成初始化，保留它的完整密钥文件。
+            pass  # Another process has completed initialization; retain its complete key file.
         finally:
             temporary_key.unlink()
     try:
@@ -183,7 +183,7 @@ TRUST_PROXY_HEADERS = flag("TRUST_PROXY_HEADERS")
 TRUSTED_PROXY_IPS = [
     item.strip() for item in os.environ.get("TRUSTED_PROXY_IPS", "127.0.0.1,::1").split(",") if item.strip()
 ]
-# 只在已隔离的反向代理入口启用；代理必须覆盖客户端提交的同名头。
+# Enable only at an isolated reverse-proxy ingress; the proxy must overwrite any incoming header of the same name submitted by the client.
 if TRUST_PROXY_HEADERS:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 

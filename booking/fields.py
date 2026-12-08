@@ -1,4 +1,4 @@
-"""ORM 透明加密字段；禁止将密文当作明文容错读取。"""
+"""Transparent field-level encryption in ORM; strictly prohibit reading ciphertext as if it were plaintext."""
 
 from django.db import models
 

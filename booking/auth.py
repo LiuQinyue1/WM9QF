@@ -1,4 +1,4 @@
-"""学校编号／邮箱认证；使用 Django 的密码校验和会话撤销机制。"""
+"""School ID/email verification; utilizes Django’s password validation and session revocation mechanisms."""
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.backends import ModelBackend
@@ -19,7 +19,7 @@ class UniversityBackend(ModelBackend):
         )
         user = users.objects.filter(**lookup).first()
         if user is None:
-            # 未知账号仍进行一次密码哈希，避免通过廉价请求探测学校编号。
+            # Even for unknown accounts, a password hash is still computed; this prevents the enumeration of school IDs via low-cost requests.
             users().set_password(password)
             return None
         if user.check_password(password) and self.user_can_authenticate(user):

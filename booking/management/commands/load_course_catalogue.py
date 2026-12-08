@@ -1,4 +1,4 @@
-"""为已有库补齐示例课程目录，不重置数据库或账号。"""
+"""Add a complete set of sample courses to the existing library, without resetting the database or user accounts."""
 
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError

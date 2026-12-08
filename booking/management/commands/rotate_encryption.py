@@ -1,4 +1,4 @@
-"""将加密字段重新写入当前主密钥；保留旧密钥直到历史备份过期。"""
+"""Rewrite encrypted fields using the current master key; retain the old key until historical backups have expired."""
 
 from django.apps import apps
 from django.conf import settings

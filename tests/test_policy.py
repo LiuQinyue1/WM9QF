@@ -1,4 +1,4 @@
-"""密码、存储加密、UTC 边界及资源权限矩阵。"""
+"""Passwords, storage encryption, UTC boundaries, and resource permission matrices."""
 
 import base64
 import secrets
@@ -98,7 +98,7 @@ class StorageAndRoleTests(Fixtures, TestCase):
         for code in ("CS", "ENG", "MATH", "CHEM", "PHYS", "WMG", "BUSINESS"):
             department, _ = Department.objects.get_or_create(code=code, defaults={"name": code})
             for role in ("STUDENT", "TEACHER"):
-                # 权限纯计算，不需要为每种组合建立密码或数据库账号。
+                #Permissions are determined purely through calculation; there is no need to create passwords or database accounts for every possible combination.
                 user = User(role=role, department=department, is_active=True)
                 self.assertEqual(
                     policy.eligible(user, self.computer), role == "STUDENT" or code in {"CS", "ENG", "MATH"}

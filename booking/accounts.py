@@ -1,4 +1,4 @@
-"""管理员、CSV 导入和本人改密共用校验；调用方负责事务、权限与保存。"""
+"""Shared validation logic for administrators, CSV imports, and password changes by users themselves; the caller is responsible for handling transactions, permissions, and saving."""
 
 from django.contrib.auth.hashers import check_password
 from django.contrib.auth.password_validation import validate_password
@@ -11,7 +11,7 @@ from .models import User
 
 
 def validate_new_password(password, user, *, current_password=None):
-    """仅验证，不更改用户、不保存密码，也不把秘密放进异常信息。"""
+    "Perform verification only; do not modify users, save passwords, or include secrets in error messages."
     if not isinstance(password, str) or not 8 <= len(password) <= 32:
         raise AppError(422, "INVALID_PASSWORD", "Use a password between 8 and 32 characters.")
     if current_password is not None and password == current_password:
@@ -31,8 +31,8 @@ def validate_new_password(password, user, *, current_password=None):
         else:
             message = "Choose a valid password that is not only whitespace."
         raise AppError(422, "INVALID_PASSWORD", message) from None
-    # 不使用 user.check_password()，避免校验过程触发旧哈希的自动写回。
-    # 先验证 Unicode，避免非法代理字符进入哈希函数。
+    # Do not use user.check_password(), as the verification process might trigger an automatic write-back of the old hash. 
+    # Validate Unicode first to prevent invalid surrogate characters from reaching the hash function.
     if user.password and check_password(password, user.password):
         raise AppError(422, "PASSWORD_UNCHANGED", "Choose a new password different from your current password.")
     return password
@@ -46,7 +46,7 @@ def validate_account(
     require_programme=False,
     force_password_change=False,
 ):
-    """返回未保存的 User；不传 password 的导入预检查不会计算密码哈希。"""
+    """Returns an unsaved User object; the pre-import check will not calculate a password hash if the password is not provided."""
     try:
         user.username = User.normalized_username(user.username)
     except ValidationError:
@@ -93,7 +93,7 @@ def validate_account(
         user.set_password(validate_new_password(password, user))
     if force_password_change:
         user.must_change_password = True
-    # email_lookup 在 save() 计算；密码由上面的共享校验处理，预检查允许暂不赋密码。
+    # email_lookup is calculated during save(); passwords are handled by the aforementioned shared validation logic, with pre-checks allowing for the password to be omitted temporarily.
     try:
         user.full_clean(exclude=["email_lookup", "password"])
     except ValidationError as error:

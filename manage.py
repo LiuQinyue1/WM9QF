@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Django 管理入口。"""
+"""Django admin interface."""
 
 import os
 import sys

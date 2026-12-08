@@ -1,4 +1,4 @@
-"""预约生命周期与优先级规则；服务直接使用真实 ORM 和事务。"""
+"""Appointment lifecycle and priority rules; services interact directly with the actual ORM and transactions."""
 
 from datetime import datetime, timedelta, timezone
 

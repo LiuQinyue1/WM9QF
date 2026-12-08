@@ -1,4 +1,4 @@
-"""统一 UTC 时钟；测试可替换此函数。"""
+"""Standardize on a UTC clock; this function can be replaced for testing purposes."""
 
 from datetime import datetime, timezone
 

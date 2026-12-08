@@ -1,4 +1,4 @@
-"""有界扫描；数据库临时繁忙时下一轮重试，不产生重复处罚。"""
+"""Bounded sweep; retry in the next cycle if the database is temporarily busy, without generating duplicate penalties."""
 
 import logging
 import time
@@ -47,7 +47,7 @@ class Command(BaseCommand):
                         level=logging.INFO if any(counters.values()) or not options["watch"] else logging.DEBUG,
                         **counters,
                     )
-                    # watch 由结构化日志报告有效工作；空闲轮次不刷屏。
+                    # In watch mode, meaningful work is reported through structured logs; idle cycles do not produce console output.
                     if not options["watch"]:
                         self.stdout.write(str(counts))
                 if not options["watch"]:

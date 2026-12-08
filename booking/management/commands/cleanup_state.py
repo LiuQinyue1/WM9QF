@@ -1,4 +1,4 @@
-"""清理过期框架状态；业务预约与审计历史不自动删除。"""
+"""Clean up expired framework states; business appointment records and audit history are not automatically deleted."""
 
 from datetime import timedelta
 

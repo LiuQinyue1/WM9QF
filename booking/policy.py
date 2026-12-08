@@ -1,4 +1,4 @@
-"""集中定义已确认的 UTC 预约规则，审批不绕过资源硬性权限。"""
+"""Centralized UTC booking rules; approval workflows do not bypass mandatory resource-access restrictions."""
 
 import calendar
 from datetime import datetime, time, timedelta, timezone

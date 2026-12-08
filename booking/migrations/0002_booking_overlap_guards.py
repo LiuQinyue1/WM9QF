@@ -1,4 +1,4 @@
-"""预约冲突在数据库层兜底，防止并发事务各自看到空时段。"""
+"""Enforce booking conflict protection at the database level to prevent concurrent transactions from observing the same free slot."""
 
 from django.db import migrations
 
@@ -12,7 +12,7 @@ def install_guards(apps, schema_editor):
             ("resource_id", "booking_resource_no_overlap"),
             ("owner_id", "booking_owner_no_overlap"),
         ):
-            # 单元素整数范围重叠等价于 ID 相等，使用内置 GiST，无需扩展权限。
+            # Overlapping single-element integer ranges are equivalent to matching IDs; built-in GiST support is sufficient without additional extensions.
             schema_editor.execute(
                 f"ALTER TABLE booking_booking ADD CONSTRAINT {name} "
                 f"EXCLUDE USING gist (int8range({column},{column},'[]') WITH &&, "

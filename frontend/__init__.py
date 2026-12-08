@@ -1,1 +1,1 @@
-"""与 JSON API 同源运行的校园预约前端。"""
+"""A campus reservation front-end that runs alongside the JSON API."""

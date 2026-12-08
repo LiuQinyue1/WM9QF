@@ -1,4 +1,4 @@
-"""真实 Django 请求链的安全与前后端接口契约。"""
+"""Security of actual Django request chains and the API contract between frontend and backend."""
 
 import base64
 from datetime import timedelta

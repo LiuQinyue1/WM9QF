@@ -6,7 +6,7 @@ class BookingConfig(AppConfig):
     name = "booking"
 
     def ready(self):
-        # 仅注册信号，不在应用初始化期间访问数据库。
+        # Register signals only; do not access the database during application initialization.
         from .audit_logging import register_receivers
 
         register_receivers()

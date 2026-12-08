@@ -1,4 +1,4 @@
-"""运维验证使用独立临时文件，不读取或替换真实业务数据库。"""
+"""Operational verification utilizes separate, temporary files; it neither reads from nor replaces the actual production database."""
 
 import base64
 import io

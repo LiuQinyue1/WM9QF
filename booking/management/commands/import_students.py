@@ -1,4 +1,4 @@
-"""批量导入学生：先完整预检，再原子写入；临时密码只写入新建的私有交付文件。"""
+"""Bulk import of students: perform a comprehensive pre-check first, followed by an atomic write operation; temporary passwords are written only to the newly created private delivery files."""
 
 import csv
 import os
@@ -75,7 +75,7 @@ def read_rows(filename):
 
 
 def prepare_students(rows):
-    """完整校验所有行，不生成密码、不散列密码、不写数据库。"""
+    """Perform a full validation of all rows; do not generate passwords, hash passwords, or write to the database."""
     departments = {item.code.upper(): item for item in Department.objects.all()}
     programmes = {item.code.upper(): item for item in Programme.objects.select_related("department")}
     seen_users, seen_emails, seen_cards = set(), set(), set()
@@ -155,14 +155,14 @@ class Command(BaseCommand):
         created_file = False
         fd = None
         try:
-            # 独占创建，绝不覆盖；POSIX 0600，Windows 应使用当前用户受控目录的 ACL。
+            # Create exclusively; never overwrite. Use POSIX 0600 permissions; on Windows, employ ACLs that restrict access to the current user.
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
             fd = os.open(destination, flags, 0o600)
             created_file = True
             restrict_credentials_access(destination)
             with transaction.atomic():
                 with os.fdopen(fd, "w", encoding="utf-8", newline="") as credentials:
-                    fd = None  # 所有权已交给上下文管理器；提交前先关闭文件。
+                    fd = None  # Ownership has been transferred to the context manager; close the file before committing.
                     writer = csv.writer(credentials)
                     writer.writerow(["school_id", "temporary_password", "must_change_password"])
                     issued_passwords = set()
@@ -173,7 +173,7 @@ class Command(BaseCommand):
                     for offset in range(0, len(drafts), batch_size):
                         for line, user, card_id in drafts[offset:offset + batch_size]:
                             user.programme = locked_programmes[user.programme_id]
-                            # 再校验，防止预检后已有同名账号被另一进程创建。
+                            # Perform a re-check to prevent a scenario where an account with the same name is created by another process after the initial pre-check.
                             password = "Tmp-" + secrets.token_urlsafe(15)
                             while password in issued_passwords:
                                 password = "Tmp-" + secrets.token_urlsafe(15)
@@ -190,7 +190,7 @@ class Command(BaseCommand):
                                 metadata={"source": "import_students", "must_change_password": True},
                             )
                             writer.writerow([user.username, password, "true"])
-                    # 文件先完整落盘，再提交数据库；失败会回滚整批并删除本次新文件。
+                    # The file is first fully written to disk before being committed to the database; in the event of a failure, the entire batch is rolled back and the newly created file is deleted.
                     credentials.flush()
                     os.fsync(credentials.fileno())
         except BaseException as error:

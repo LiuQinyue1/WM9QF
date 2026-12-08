@@ -1,4 +1,4 @@
-"""使用成熟 AES-GCM 实现字段认证加密；索引密钥与加密密钥分离。"""
+"""Use a mature AES-GCM implementation for authenticated field encryption; keep indexing keys separate from encryption keys."""
 
 import base64
 import hashlib
@@ -15,7 +15,7 @@ AAD = b"campusbooking:v2:encrypted-field"
 
 
 class DataEncryptionError(Exception):
-    """损坏数据或错误密钥必须中止读取，不降级为明文。"""
+    """In the event of corrupted data or an incorrect key, the read operation must be aborted; it must not fall back to plaintext."""
 
 
 def _key(value):
@@ -49,7 +49,7 @@ def decrypt(value):
         raise DataEncryptionError("Encrypted data could not be read.") from error
     if len(payload) < 28:
         raise DataEncryptionError("Encrypted data could not be read.")
-    # 第一把密钥负责写入，其余密钥仅用于轮换期读取历史密文。
+    # The first key is used for encryption (writing), while the remaining keys are used solely for decrypting (reading) historical ciphertext during the key rotation period.
     for key in settings.FIELD_ENCRYPTION_KEYS:
         try:
             return AESGCM(_key(key)).decrypt(payload[:12], payload[12:], AAD)
@@ -59,7 +59,7 @@ def decrypt(value):
 
 
 def keyed_digest(value, namespace):
-    """精确认证摘要：请求载荷不得折叠大小写或去除空白。"""
+    """Authentication Summary: The request payload must not have its casing altered or its whitespace removed."""
     if not isinstance(value, str) or not isinstance(namespace, str):
         raise TypeError("Index input and namespace must be strings")
     raw = namespace.encode("utf-8") + b"\0" + value.encode("utf-8")
@@ -67,7 +67,7 @@ def keyed_digest(value, namespace):
 
 
 def blind_index(value, namespace):
-    """仅用于明确不区分大小写的邮箱和刷卡标识。"""
+    """Used exclusively for email addresses and card-swipe identifiers that are explicitly case-insensitive."""
     if not isinstance(value, str):
         raise TypeError("Index input must be a string")
     return keyed_digest(value.strip().casefold(), namespace)

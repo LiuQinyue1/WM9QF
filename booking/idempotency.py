@@ -1,4 +1,4 @@
-"""事务内保存请求回执：重复提交返回原结果，载荷变化则拒绝。"""
+"""Store request receipts within a transaction: return the original result for duplicate submissions, and reject the request if the payload has changed."""
 
 import hashlib
 import json
@@ -28,10 +28,10 @@ def execute(request, operation, data, callback):
         allow_nan=False,
     )
     key_digest = hashlib.sha256(key.encode("ascii")).hexdigest()
-    # 载荷可能含新密码；使用 HMAC，不能留下可离线穷举密码的快速裸哈希。
+    # The payload may contain a new password; by using HMAC, you avoid leaving behind raw hashes that would allow for offline brute-force password cracking.
     request_digest = keyed_digest(encoded, "idempotency-request")
     replayed = False
-    # 用户锁同时串行化同一用户的额度检查与相同请求键；跨用户冲突由资源锁／数据库约束负责。
+    # User locks serialize both quota checks and requests sharing the same request key for a given user; conflicts across different users are handled by resource locks or database constraints.
     with transaction.atomic():
         actor = User.objects.select_for_update().get(pk=request.user.pk)
         if not actor.is_active:
@@ -56,7 +56,7 @@ def execute(request, operation, data, callback):
                 response=json.dumps(result, ensure_ascii=False, allow_nan=False),
                 status_code=status,
             )
-    # 离开最外层事务后才生成成功响应；异常会同时回滚业务数据与回执。
+    # A successful response is generated only after exiting the outermost transaction; an exception will roll back both the business data and the acknowledgment.
     response = success(result, status)
     if replayed:
         response["Idempotency-Replayed"] = "true"

@@ -1,4 +1,4 @@
-"""显式创建虚构演示数据，不向已有业务库混入样例。"""
+"""Explicitly create dummy demonstration data, ensuring that sample data is not mixed into existing operational databases."""
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError

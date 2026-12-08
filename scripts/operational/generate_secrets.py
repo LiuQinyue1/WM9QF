@@ -1,4 +1,4 @@
-"""输出新的环境配置。请保存到受控位置，勿提交真实值。"""
+"""Output the new environment configuration. Please save it to a secure, controlled location; do not commit the actual values."""
 
 import base64
 import secrets

@@ -1,4 +1,4 @@
-"""业务错误只携带可安全返回客户端的信息。"""
+"""Business errors contain only information that can be safely returned to the client.。"""
 
 
 class AppError(Exception):

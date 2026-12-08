@@ -1,4 +1,4 @@
-"""结构化日志：只输出允许字段，跨进程轮转；不输出请求正文或异常内容。"""
+"""Structured logging: emit only allow-listed fields, support cross-process rotation, and never log request bodies or exception contents."""
 
 import contextvars
 import errno
@@ -25,7 +25,7 @@ _fallback_at = None
 
 
 def logging_failure():
-    """失败不能泄露原始 LogRecord，也不能让已提交事务变成 500。"""
+    """A failure must not expose the original `LogRecord`, nor should it cause a committed transaction to result in a 500 error."""
     global _fallback_at
     now = time.monotonic()
     with _fallback_lock:
@@ -50,7 +50,7 @@ def safe_attributes(values):
         elif name == "request_id" and isinstance(value, str) and re.fullmatch(r"[0-9a-f]{32}", value):
             result[name] = value
         elif name == "route" and isinstance(value, str) and len(value) <= 200:
-            # 仅由 URL resolver 的模板生成，绝不使用用户传入的真实路径。
+            # Generated solely from the URL resolver's templates; the actual path provided by the user is never used.
             if re.fullmatch(r"[A-Za-z0-9_/:<>.\-]*", value):
                 result[name] = value
         elif name == "duration_ms" and type(value) in {int, float} and math.isfinite(value) and value >= 0:
@@ -63,12 +63,12 @@ def capture_context():
 
 
 def emit_event(event_name, *, category="application", level=logging.INFO, context=None, exc_info=None, **attributes):
-    """event_name/attributes 使用程序内事件代码；不要传入任意业务文本。"""
+    """Use in-app event codes for `event_name`/`attributes`; do not pass arbitrary business text."""
     if not isinstance(event_name, str) or not _TOKEN.fullmatch(event_name):
         event_name = "application.event"
     category = category if category in _CATEGORIES else "application"
     fields = capture_context() if context is None else safe_attributes(context)
-    # 显式 None 清除已捕获身份，例如登录失败不能被归于浏览器原先的账号。
+    # Explicitly setting this to `None` clears any captured identity—for instance, ensuring that a failed login attempt is not associated with the account previously logged into the browser.
     for name, value in attributes.items():
         if value is None:
             fields.pop(name, None)
@@ -87,7 +87,7 @@ def safe_exception(info):
         return None
     kind = info[0].__name__
     frames, tb = [], info[2]
-    # 不访问异常 str()、cause、局部变量或源码行，防止 SQL / 密码进入日志。
+    # Avoid accessing exception `str()`, `cause`, local variables, or source code lines to prevent SQL queries or passwords from appearing in logs.
     while tb is not None:
         code = tb.tb_frame.f_code
         frames.append({"file": Path(code.co_filename).name[:100],
@@ -109,7 +109,7 @@ class StructuredJsonFormatter(logging.Formatter):
         if record.name.startswith("django.security"):
             category = "security"
         stored = getattr(record, "event_attributes", None)
-        # emit_event 已冻结事件上下文；延迟提交回调不能混入后来请求的身份。
+        # `emit_event` has frozen the event context; deferred submission callbacks cannot incorporate the identity of subsequent requests.
         request = getattr(record, "request", None)
         completed_context = getattr(request, "campus_log_context", None)
         attributes = (safe_attributes(stored) if isinstance(stored, dict) else
@@ -129,7 +129,7 @@ class StructuredJsonFormatter(logging.Formatter):
             "resource": {"service.name": "campus-booking", "deployment.environment": self.environment},
             "attributes": attributes,
         }
-        # 不渲染框架 message/args/request/stack_info，避免第三方日志意外泄露查询与凭证。
+        # Do not render framework-level `message`, `args`, `request`, or `stack_info` fields, in order to prevent the accidental exposure of queries or credentials in third-party logs.
         return json.dumps(data, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
 
 
@@ -151,10 +151,10 @@ class SafeStreamHandler(logging.StreamHandler):
 
 
 class LockedRotatingFileHandler(logging.Handler):
-    """本地文件系统：线程锁 + OS 进程锁覆盖轮转和追加，每次关闭句柄。
+    """Local file system: Thread locks and OS process locks are used for overwrite, rotation, and append operations; file handles are closed after each operation.
 
-    文件保留数与大小有上界；磁盘错误/锁超时降级到不含原记录的 stderr 告警。
-    不支持 NFS/SMB 多主机共享目录；容器部署使用 stdout + 容器日志驱动。
+    There are upper limits on the number and size of retained files; in the event of disk errors or lock timeouts, the system falls back to issuing a warning to `stderr` (excluding the original record).
+    NFS/SMB multi-host shared directories are not supported; for containerized deployments, use `stdout` along with the container logging driver.
     """
     def __init__(self, filename, max_bytes=10485760, backup_count=5, lock_timeout=0.5):
         super().__init__()
@@ -170,7 +170,7 @@ class LockedRotatingFileHandler(logging.Handler):
 
     @staticmethod
     def _check_path(path, directory=False):
-        """拒绝链接、Windows 重解析点和特殊文件；目录仍需由服务账号专有。"""
+        """Links, Windows reparse points, and special files are disallowed; directories must remain exclusive to the service account."""
         for item in [path, *path.parents]:
             try:
                 details = item.lstat()
@@ -270,7 +270,7 @@ def make_logging_config(log_dir, level="INFO", to_file=True, max_bytes=10485760,
         "root": {"handlers": list(handlers), "level": level},
         "loggers": {
             "campus": {"handlers": [], "level": level, "propagate": True},
-            # 关键审计不会因操作人员提高应用日志阈值而静默丢失。
+            # Critical audit events will not be silently lost even if an operator raises the application log threshold.
             "campus.audit": {"handlers": [], "level": "INFO", "propagate": True},
             "campus.security": {"handlers": [], "level": "INFO", "propagate": True},
             "campus.access": {"handlers": [], "level": "INFO", "propagate": True},

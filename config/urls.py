@@ -1,4 +1,4 @@
-"""前端入口与 JSON API 同源；保留已有 API 路由及错误响应。"""
+"""The frontend entry point shares the same origin as the JSON API; existing API routes and error responses are preserved."""
 
 from django.urls import include, path
 

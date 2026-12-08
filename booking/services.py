@@ -1,4 +1,4 @@
-"""预约状态和处罚流程；提交成功后才由 API 确认，异常由事务回滚。"""
+"""Booking state transitions and penalty workflows; changes are confirmed only after successful transaction commits."""
 
 import hmac
 import math
@@ -72,7 +72,7 @@ def _restore_expired(owner, now):
 
 
 def _recompute_penalty(owner, now):
-    """按事件时间重算，迟审的取消和撤销处罚不依赖处理先后顺序。"""
+    """When recalculated based on the timing of the events, the cancellation or revocation of penalties—even in cases where review was delayed—does not depend on the chronological order in which the matters were processed."""
     events = NoShow.objects.filter(user=owner, revoked_at__isnull=True, occurred_at__lte=now)
     if owner.penalty_reset_at:
         events = events.filter(occurred_at__gte=owner.penalty_reset_at)
@@ -97,7 +97,7 @@ def _recompute_penalty(owner, now):
     owner.save(update_fields={"suspension_started_at", "suspended_until", "penalty_reset_at", "version"})
     if not until or not changed:
         return False
-    # 同一责任人的锁防止新预约穿过停权检查；取消不会重新占用任何资源。
+    # Locks held by the same entity prevent new appointments from bypassing suspension checks; cancellations do not re-occupy any resources.
     cancelled = (
         Booking.objects.filter(owner=owner)
         .filter(
@@ -129,7 +129,7 @@ def _recompute_penalty(owner, now):
 
 
 def _settle_locked(owner, booking, now):
-    """调用者持有责任人、资源、预约锁；同日取消待审不进入此分支。"""
+    """The caller holds the assignee, resource, and reservation lock; cancellations pending review on the same day do not enter this branch."""
     if booking.status == "PENDING" and booking.start_at <= now:
         save_booking(
             booking, {"status": "CANCELLED", "cancel_reason": "APPROVAL_EXPIRED", "quota_charged": False}, now
@@ -219,7 +219,7 @@ def _refresh_bookings(query, now, limit=100, skip_locked=False):
 
 @database_errors
 def refresh_owner(user_id, *, now=None):
-    """API 在幂等事务之前调用，使拒绝新请求也不会撤销已结算的缺席。"""
+    """The API is invoked prior to the idempotent transaction, ensuring that the rejection of a new request does not undo an already settled absence."""
     now = current_time(now)
     counts = _refresh_bookings(Booking.objects.filter(owner_id=user_id), now)
     with transaction.atomic():
@@ -236,7 +236,7 @@ def refresh_resource(resource_id, *, now=None):
 
 @database_errors
 def takeover_offers(actor, resource, *, now=None):
-    """日历仅提供剩余区间；创建时仍在事务内重新校验，不暴露原责任人。"""
+    """The calendar provides only the remaining intervals; these are re-validated within a transaction at the time of creation, without revealing the original assignee."""
     now = current_time(now)
     owner = User.objects.select_related("department").filter(pk=actor.pk, is_active=True).first()
     if owner is None or resource.status != "ACTIVE" or not policy.eligible(owner, resource):

@@ -1,4 +1,4 @@
-"""审计日志与真实业务边界：提交、回滚、认证及后台任务，不接触演示库。"""
+"""Audit logs and actual business boundaries: operations such as commits, rollbacks, authentication, and background tasks do not interact with the demonstration database."""
 
 import io
 import logging

@@ -1,4 +1,4 @@
-"""日志内容边界、请求关联及真实多进程轮转测试；不读取业务数据库。"""
+"""Testing of log content boundaries, request correlation, and multi-process log rotation; does not access the application database."""
 
 import asyncio
 import errno
@@ -38,7 +38,7 @@ from booking.request_logging import RequestLoggingMiddleware
 
 @contextmanager
 def captured_events():
-    """在日志调用时格式化，保留上下文并避免测试内容写入真实日志文件。"""
+    """Format messages at the point of the log call to preserve context and prevent test-related content from being written to actual log files."""
     events = []
     formatter = StructuredJsonFormatter()
 
@@ -70,7 +70,7 @@ class StructuredLoggingTests(SimpleTestCase):
         self.assertIn("service.name", event["resource"])
 
     def test_unknown_sensitive_fields_and_log_injection_are_not_exported(self):
-        secret = "PrivatePassword\r\n{\"severity_text\":\"CRITICAL\"}雪\u2028"
+        secret = "PrivatePassword\r\n{\"severity_text\":\"CRITICAL\"}snow\u2028"
         with captured_events() as events:
             emit_event(
                 "test.boundaries", password=secret, email="private@example.test",
@@ -97,12 +97,12 @@ class StructuredLoggingTests(SimpleTestCase):
         self.assertNotIn('raise ValueError(secret)', serialized)
 
     def test_formatter_is_one_json_line_even_for_hostile_external_record(self):
-        record = logging.LogRecord("third.party", logging.ERROR, __file__, 1, "password=隐私\nForged", (), None)
+        record = logging.LogRecord("third.party", logging.ERROR, __file__, 1, "password=privacy\nForged", (), None)
         record.secret = "Bearer do-not-export"
         rendered = StructuredJsonFormatter().format(record)
         self.assertNotIn("\n", rendered)
         self.assertNotIn("\r", rendered)
-        self.assertNotIn("隐私", rendered)
+        self.assertNotIn("privacy", rendered)
         self.assertNotIn("do-not-export", rendered)
         self.assertIsInstance(json.loads(rendered), dict)
 

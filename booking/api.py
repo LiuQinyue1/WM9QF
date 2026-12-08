@@ -1,4 +1,4 @@
-"""JSON API：验证请求、检查权限、调用业务服务，不生成前端页面。"""
+"""JSON API: Validates requests, checks permissions, and invokes business services; it does not generate front-end pages."""
 
 import base64
 import binascii
@@ -234,7 +234,7 @@ def login(request):
         raise AppError(
             401, "INVALID_CREDENTIALS", "The sign-in details are incorrect or the account is inactive."
         )
-    # 每次成功登录都撤销当前会话，即使重新登录的是同一个账号。
+    # Each successful login revokes the current session, even if the same account is used to log in again.
     request.session.flush()
     sign_in(request, user)
     request.session.set_expiry(8 * 60 * 60)
@@ -514,7 +514,7 @@ def evidence(request, identifier=None):
         collection = Evidence.objects.all() if user.role == "ADMIN" else Evidence.objects.filter(owner=user)
         item = required(collection, identifier)
         response = HttpResponse(bytes(item.content), content_type="application/octet-stream")
-        # 固定下载名避开用户文件名的响应头注入；原名称仅在 JSON 中展示。
+        # Use a fixed download filename to prevent response header injection via user-provided filenames; the original filename is displayed only within the JSON.
         response["Content-Disposition"] = (
             f'attachment; filename="evidence-{item.pk}{PurePath(item.filename).suffix.lower()}"'
         )
@@ -566,7 +566,7 @@ def users(request, identifier=None):
             return success(user_data(required(collection, identifier)))
         params = query(request, {"q", "limit", "offset"})
         if params.get("q"):
-            # 姓名／邮箱为密文字段；学校编号支持索引查询，不对密文做模糊搜索。
+            # Name and email are encrypted fields; the school ID supports indexed queries, but fuzzy searches cannot be performed on encrypted data.
             collection = collection.filter(username__istartswith=text(params["q"], "school identifier", 150))
         return page(request, collection, user_data, params.keys())
     method(request, "POST" if identifier is None else "PATCH", "DELETE" if identifier is not None else "POST")
@@ -660,7 +660,7 @@ def users(request, identifier=None):
         if "card_id" in data and data["card_id"] is None:
             raise AppError(422, "INVALID_CARD", "Provide a card identifier as text.")
         user.is_staff = user.role == "ADMIN"
-        # 通过 API 的角色变更也同步清除过时的超级用户标志。
+        # Role changes made via the API also clear any obsolete superuser flags.
         if user.role != "ADMIN":
             user.is_superuser = False
         if identifier:

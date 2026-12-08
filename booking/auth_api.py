@@ -1,4 +1,4 @@
-"""本人修改密码：重验旧密码，提交成功后撤销原登录会话。"""
+"""Changing your own password: You will be required to re-verify your current password; once the change is successfully submitted, your existing login session will be terminated."""
 
 import logging
 
@@ -26,7 +26,7 @@ def change_password(request):
 
 
 def _change_password(request):
-    # 延迟导入通用请求解析函数，避免路由导入时出现循环依赖。
+    # Defer the import of the generic request parsing function to avoid circular dependencies during route imports.
     from .api import actor, body, method
 
     method(request, "POST")
@@ -37,7 +37,7 @@ def _change_password(request):
     current = data["current_password"]
     new = data["new_password"]
     confirmation = data["confirm_password"]
-    # 旧密码允许原版本已存在的 256 字符密码，8–32 仅约束新密码。
+    # The old password allows for the 256-character limit that existed in the previous version; the 8–32 character constraint applies only to new passwords.
     if not isinstance(current, str) or not 1 <= len(current) <= 256:
         raise AppError(422, "INVALID_CURRENT_PASSWORD", "Enter your current password.")
     try:
@@ -62,7 +62,7 @@ def _change_password(request):
         AuditEvent.objects.create(
             actor=user, action="password.change", entity="user", entity_id=str(user.pk), metadata={}
         )
-    # Django 的会话认证哈希依赖密码哈希；其他浏览器会话在下次请求时失效。
-    # 不调用 update_session_auth_hash，当前会话也必须重新登录。
+    # Django’s session authentication hash relies on the password hash; other browser sessions are invalidated upon the next request.
+    # If `update_session_auth_hash` is not called, the current session will require a re-login.
     logout(request)
     return success({"password_changed": True, "reauthenticate": True})

@@ -1,4 +1,4 @@
-"""仅在一次性测试库运行：真实 HTTP、PostgreSQL、Redis 和 Gunicorn 有界负载。"""
+"""Run only during one-off test suite executions: real HTTP, PostgreSQL, Redis, and Gunicorn under bounded load."""
 
 import argparse
 import json

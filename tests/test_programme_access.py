@@ -1,4 +1,4 @@
-"""通过真实 API 验证专业隔离，防止只过滤下拉菜单而允许直接提交外专业课程。"""
+"""Enforce strict disciplinary isolation via real-world API validation, preventing users from bypassing dropdown menu filters to submit courses from outside their designated field of study."""
 
 from datetime import timedelta
 from unittest.mock import patch
@@ -217,7 +217,7 @@ class ProgrammeAccessTests(Fixtures, TestCase):
 
     def test_admin_booking_edit_validates_course_against_owner_programme(self):
         booking = self.raw(start=NOW.replace(hour=10) + timedelta(days=1), course=self.own_course)
-        # 管理员可见全部课程，但服务层修改预约时仍须使用预约人的专业范围。
+        # Administrators can view all courses; however, when modifying a booking, the service layer must still adhere to the professional scope of the person who made the booking.
         with self.assertRaises(AppError) as caught:
             services.update_booking(self.admin, booking.pk, {
                 "version": booking.version, "course_id": self.foreign_course.pk,

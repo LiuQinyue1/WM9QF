@@ -1,4 +1,4 @@
-"""真实 TLS 和进程重启验收；全部使用临时数据库和临时证书。"""
+"""Validation of actual TLS and process restarts; all tests utilize ephemeral databases and temporary certificates."""
 
 import json
 import os

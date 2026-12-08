@@ -1,4 +1,4 @@
-"""经官网核对的 2026/27 示例专业目录；仅显式加载，不代表真实选课记录。"""
+"""Sample program catalog for 2026/27, verified against the official website; displayed for reference only—does not represent actual course enrollment records."""
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -17,7 +17,7 @@ DEPARTMENT_NAMES = {
     "BUSINESS": "Warwick Business School",
 }
 
-# 模块代码使用项目既有的基码；学分后缀仅用于官方来源网址。
+# Module codes use the project’s existing base codes; credit suffixes are reserved exclusively for URLs from official sources.
 CATALOGUE = (
     {
         "department": "CS", "code": "CS-BSC", "name": "Computer Science BSc",
@@ -87,7 +87,7 @@ CATALOGUE = (
 
 @transaction.atomic
 def load_catalogue(*, assign_demo_users=False):
-    """仅补齐目录及关联；不改既有名字、激活状态、密码或真实学生的专业。"""
+    """Only complete the directory and associations; do not alter existing names, activation status, passwords, or the majors of actual students."""
     counts = {"departments_created": 0, "programmes_created": 0, "courses_created": 0, "demo_users_assigned": 0}
     programmes = {}
     for entry in CATALOGUE:
@@ -112,7 +112,7 @@ def load_catalogue(*, assign_demo_users=False):
                 defaults={"name": title, "academic_year": ACADEMIC_YEAR, "source_url": MODULE_ROOT + source_code},
             )
             counts["courses_created"] += created
-            # 旧版两个 WMG 课程保留既有编号/名称，仅补来源和专业关系。
+            # For the two WMG courses from the previous version, the existing codes and titles are retained; only the source information and disciplinary affiliations have been added.
             fields = []
             if not course.source_url:
                 course.source_url = MODULE_ROOT + source_code
@@ -128,7 +128,7 @@ def load_catalogue(*, assign_demo_users=False):
             for user in User.objects.select_for_update().filter(
                 username=username, role="STUDENT", department=department, programme__isnull=True
             ):
-                # 同名的真实/自定义账号也不自动当作演示账号。
+                # Accounts with the same name—whether real or custom—are not automatically treated as demo accounts.
                 if user.email != f"{username}@campus.demo":
                     continue
                 user.programme = programme

@@ -1,4 +1,4 @@
-"""本机 HTTPS 演示服务器；生产使用反向代理和 Gunicorn。"""
+"""HTTPS demo server for local use; for production, use a reverse proxy and Gunicorn."""
 
 import socketserver
 import ssl

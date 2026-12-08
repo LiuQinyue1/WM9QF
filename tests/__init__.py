@@ -1,1 +1,1 @@
-"""Django 后端的规则、安全和并发回归测试。"""
+"""Regression testing for rules, security, and concurrency in the Django backend."""

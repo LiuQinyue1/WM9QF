@@ -1,10 +1,10 @@
-"""统一的项目密码长度规则；允许密码短语，不强制字符种类组合。"""
+"""Unified project password-length policy; passphrases are allowed and character-type combinations are not enforced."""
 
 from django.core.exceptions import ValidationError
 
 
 class PasswordLengthValidator:
-    """按 Unicode 码点计算，不裁剪空格、不截断密码。"""
+    """Count Unicode code points directly; do not trim whitespace or truncate passwords."""
 
     def validate(self, password, user=None):
         if not isinstance(password, str) or not 8 <= len(password) <= 32:

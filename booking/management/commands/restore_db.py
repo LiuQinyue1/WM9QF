@@ -1,4 +1,4 @@
-"""先完整认证与校验，再恢复到明确的新目标；不覆盖运行中的服务。"""
+"""Perform full authentication and validation first, then transition to a clearly defined new target state; do not overwrite services that are currently running."""
 
 import os
 import re

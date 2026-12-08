@@ -1,4 +1,4 @@
-"""课程目录与预约关联共用同一权限范围，不依赖前端过滤。"""
+"""The course catalog and appointment system share the same permission scope, which is not dependent on front-end filtering."""
 
 from .models import Course, Programme
 
@@ -19,7 +19,7 @@ def visible_courses(user):
     items = Course.objects.prefetch_related("programmes").order_by("code", "id")
     if user.role == "ADMIN":
         return items
-    # 学生必须有专业，教师没有指定专业时使用自己院系的课程目录。
+    # Students must have a declared major; if no major is specified by an instructor, the course catalog of the student's own department should be used.
     if user.role not in {"STUDENT", "TEACHER"}:
         return items.none()
     return items.filter(is_active=True, programmes__in=visible_programmes(user)).distinct()

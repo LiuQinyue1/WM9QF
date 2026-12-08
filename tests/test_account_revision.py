@@ -1,4 +1,4 @@
-"""本人改密、初始密码限制及共享账号校验的回归测试。"""
+"""Regression testing for password changes, initial password restrictions, and shared account verification."""
 
 from unittest.mock import patch
 

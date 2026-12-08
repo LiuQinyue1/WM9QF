@@ -1,4 +1,4 @@
-"""PostgreSQL 独立连接竞争；SQLite 不被误称为并发部署验证。"""
+"""PostgreSQL involves contention among independent connections; SQLite should not be mischaracterized as suitable for concurrent deployments."""
 
 import threading
 from concurrent.futures import ThreadPoolExecutor

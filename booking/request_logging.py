@@ -1,4 +1,4 @@
-"""HTTP 请求关联与时延日志；从不采集正文、查询串、Cookie 或真实路径值。"""
+"""HTTP request correlation and latency logging; never collect request bodies, query strings, cookies, or actual path values."""
 
 import logging
 import time
@@ -10,7 +10,7 @@ from .observability import capture_context, emit_event, request_context
 
 
 class RequestLoggingMiddleware(MiddlewareMixin):
-    # ASGI 由 Django 将整个边界适配到同一同步上下文，Token 不跨 Context 重置。
+    # In ASGI, Django adapts the entire boundary to a single synchronous context, ensuring that tokens are not reset across context boundaries.
     async_capable = False
 
     def process_request(self, request):
@@ -22,14 +22,14 @@ class RequestLoggingMiddleware(MiddlewareMixin):
     def process_view(self, request, callback, callback_args, callback_kwargs):
         fields = capture_context()
         match = getattr(request, "resolver_match", None)
-        # 记录匹配模板；包括兜底 <path:path>，不含真实路径中的身份信息。
+        # Record matching templates, including a fallback <path:path> pattern; excludes identity information present in actual paths.
         fields["route"] = getattr(match, "route", None) or "/"
         user = getattr(request, "user", None)
         try:
             if user is not None and user.is_authenticated:
                 fields["actor_id"] = user.pk
         except Exception:
-            # 日志不抢先改变延迟认证/数据库故障的响应；由原中间件处理。
+            # Logging does not preemptively alter the response to delayed authentication or database failures; these are handled by the existing middleware.
             pass
         request_context.set(fields)
 
@@ -39,7 +39,7 @@ class RequestLoggingMiddleware(MiddlewareMixin):
             return response
         try:
             response["X-Request-ID"] = request.campus_request_id
-            # Django 可能在本边界返回后记录状态；只保留安全快照供其关联。
+            # Django may record the state after returning from this boundary; only secure snapshots are retained for its association.
             request.campus_log_context = capture_context()
             status = response.status_code
             fields = {"status_code": status, "duration_ms": (time.perf_counter() - request._campus_log_started) * 1000,

@@ -1,4 +1,4 @@
-"""认证与已提交业务审计的日志桥接；数据库事务仍是业务事实来源。"""
+"""Logs are bridged to audited business transactions; the database remains the source of truth for business events."""
 
 import logging
 from functools import wraps
@@ -23,7 +23,7 @@ TARGET_TYPES = frozenset({"user", "resource", "course", "evidence", "booking", "
 
 
 def committed_audit(sender, instance, created, raw=False, using="default", **kwargs):
-    """冻结最小必要字段；回滚时回调由 Django 丢弃，不写虚假的成功日志。"""
+    """Freeze the minimum necessary fields; callbacks are discarded by Django during a rollback, preventing the generation of spurious success logs."""
     if not created or raw:
         return
     action = instance.action if instance.action in AUDIT_ACTIONS else "unrecognized"
@@ -45,7 +45,7 @@ def committed_audit(sender, instance, created, raw=False, using="default", **kwa
     context = capture_context()
 
     def publish():
-        # metadata 可能含原因或其他个人信息，绝不复制到文件日志。
+        # Metadata may contain reasons or other personal information; it is never copied into file logs.
         emit_event("audit.committed", category="audit", context=context, **attributes)
 
     transaction.on_commit(publish, using=using, robust=True)
@@ -56,7 +56,7 @@ def authenticated(sender, request, user, **kwargs):
 
 
 def authentication_failed(sender, credentials, request=None, **kwargs):
-    # credentials 即使已被 Django 清理，也不得读取或序列化。
+    # Even if `credentials` have already been sanitized by Django, they must not be read or serialized.
     emit_event(
         "auth.login", category="audit", level=logging.WARNING,
         actor_id=None, outcome="failure", error_code="INVALID_CREDENTIALS",
@@ -72,7 +72,7 @@ def signed_out(sender, request, user, **kwargs):
 def register_receivers():
     from .models import AuditEvent
 
-    # dispatch_uid 防止自动重载或测试重新初始化时重复写同一事件。
+    # `dispatch_uid` prevents the same event from being registered multiple times during automatic reloads or re-initialization in tests.
     post_save.connect(committed_audit, sender=AuditEvent, dispatch_uid="campus.audit.log", weak=False)
     user_logged_in.connect(authenticated, dispatch_uid="campus.login.log", weak=False)
     user_login_failed.connect(authentication_failed, dispatch_uid="campus.login.failure.log", weak=False)
@@ -80,7 +80,7 @@ def register_receivers():
 
 
 def logged_command(name):
-    """记录命令生命周期，不记录参数、文件路径、凭证或异常消息。"""
+    """Log the command lifecycle; do not log arguments, file paths, credentials, or exception messages."""
     def decorate(function):
         @wraps(function)
         def wrapped(*args, **kwargs):
